@@ -128,9 +128,9 @@ const AppContent: React.FC = () => {
               <Route
                 path="/planting-plan"
                 element={
-                  <ProtectedRoute>
+                  <AdminRoute>
                     <PlantingPlanPage />
-                  </ProtectedRoute>
+                  </AdminRoute>
                 }
               />
               <Route
