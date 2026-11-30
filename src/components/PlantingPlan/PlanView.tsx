@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { matureDiameter, POT_DIAMETER_CM, speciesLinks, textColorOn } from '../../lib/plantingPlan';
+import { groupLinks, matureDiameter, POT_DIAMETER_CM, textColorOn } from '../../lib/plantingPlan';
 import type { PlanSpecies, PlantingLayout } from '../../lib/plantingPlan';
 
 interface PlanViewProps {
@@ -30,7 +30,7 @@ export const PlanView: React.FC<PlanViewProps> = ({
   const { bed, plants, conflicts } = layout;
   const W = bed.widthCm;
   const H = bed.heightCm;
-  const links = useMemo(() => (showLinks ? speciesLinks(plants, species) : []), [showLinks, plants, species]);
+  const links = useMemo(() => (showLinks ? groupLinks(plants) : []), [showLinks, plants]);
   const conflictPlants = useMemo(() => {
     const set = new Set<number>();
     for (const c of conflicts) { set.add(c.a); set.add(c.b); }

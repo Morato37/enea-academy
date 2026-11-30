@@ -50,6 +50,8 @@ export interface PlacedPlant {
   speciesIndex: number;
   x: number;
   y: number;
+  /** Group (drift) of plants of the same species placed together; -1 for plants spread on their own. */
+  group: number;
 }
 
 /** Two plants that sit closer together than the spacing rules allow. */

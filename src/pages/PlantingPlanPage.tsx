@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Grid3x3, Loader2, Plus, Search, Shuffle, Trash2, AlertTriangle, Download } from 'lucide-react';
+import { Grid3x3, Loader2, Plus, Search, Shuffle, Trash2, AlertTriangle, Download, FileDown } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { loadZoneAreas } from '../lib/plantCategories';
 import {
@@ -17,6 +17,7 @@ import {
 } from '../lib/plantingPlan';
 import type { ExcludedPlant, PlanSpecies, PlantingLayout, PlantRole, PotSize } from '../lib/plantingPlan';
 import { PlanView } from '../components/PlantingPlan/PlanView';
+import { exportPlantingPlanPdf } from '../lib/plantingPlan/pdf';
 
 const STORAGE_KEY = 'planting-plan-state';
 const ROLES: PlantRole[] = ['Structural', 'Companion', 'Ground Cover', 'Free Floaters'];
@@ -27,6 +28,8 @@ interface StoredState {
   species: PlanSpecies[];
   excluded: ExcludedPlant[];
   seed: number;
+  /** Project the plants were imported from (shown in the PDF header). */
+  projectName?: string | null;
 }
 
 /** Router state when opened from the selections page. */
@@ -54,6 +57,9 @@ export const PlantingPlanPage: React.FC = () => {
   const [species, setSpecies] = useState<PlanSpecies[]>(stored?.species ?? []);
   const [excluded, setExcluded] = useState<ExcludedPlant[]>(stored?.excluded ?? []);
   const [seed, setSeed] = useState(stored?.seed ?? 1);
+  const [projectName, setProjectName] = useState<string | null>(stored?.projectName ?? null);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [showMature, setShowMature] = useState(true);
   const [showLinks, setShowLinks] = useState(true);
   const [showGrid, setShowGrid] = useState(true);
@@ -67,11 +73,11 @@ export const PlantingPlanPage: React.FC = () => {
 
   useEffect(() => {
     try {
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ areaM2: areaM2 || DEFAULT_AREA, species, excluded, seed }));
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ areaM2: areaM2 || DEFAULT_AREA, species, excluded, seed, projectName }));
     } catch {
       // ignore quota errors
     }
-  }, [areaM2, species, excluded, seed]);
+  }, [areaM2, species, excluded, seed, projectName]);
 
   // ── Import from a project ─────────────────────────────────────────────
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
@@ -111,6 +117,10 @@ export const PlantingPlanPage: React.FC = () => {
         .map(r => (r as unknown as { plant: Record<string, unknown> | null }).plant)
         .filter((p): p is Record<string, unknown> => !!p);
       const result = buildSpecies(rows);
+      const { data: project } = await supabase.from('projects').select('name').eq('id', pid).maybeSingle();
+      const zoneName = zid ? (await supabase.from('project_zones').select('name').eq('id', zid).maybeSingle()).data?.name : null;
+      const name = [project?.name, zoneName].filter(Boolean).join(' – ') || null;
+      if (replace || !projectName) setProjectName(name);
       if (replace) {
         setSpecies(result.species);
         setExcluded(result.excluded);
@@ -225,6 +235,7 @@ export const PlantingPlanPage: React.FC = () => {
   const fallbackColors = species.filter(s => s.colorIsFallback).length;
 
   const clearAll = () => {
+    setProjectName(null);
     setSpecies([]);
     setExcluded([]);
     setHighlight(null);
@@ -475,6 +486,35 @@ export const PlantingPlanPage: React.FC = () => {
               <Shuffle className="w-4 h-4" />
               Reshuffle
             </button>
+            <button
+              onClick={async () => {
+                if (!shownPlan) return;
+                setExporting(true);
+                setExportError(null);
+                try {
+                  await exportPlantingPlanPdf({
+                    projectName,
+                    areaM2,
+                    species: shownPlan.species,
+                    colors: shownPlan.colors,
+                    counts: quantities(shownPlan.species, areaM2),
+                    layout: shownPlan.layout,
+                    showMature,
+                    showLinks,
+                    showGrid,
+                    showNumbers,
+                  });
+                } catch (e) {
+                  setExportError(`PDF export failed: ${(e as Error).message}`);
+                }
+                setExporting(false);
+              }}
+              disabled={!shownPlan || computing || exporting}
+              className="flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+            >
+              {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileDown className="w-4 h-4" />}
+              Export PDF
+            </button>
             {[
               ['Mature size', showMature, setShowMature],
               ['Lines', showLinks, setShowLinks],
@@ -499,6 +539,7 @@ export const PlantingPlanPage: React.FC = () => {
                 )}
               </span>
             )}
+            {exportError && <span className="w-full text-xs text-red-600">{exportError}</span>}
           </div>
 
           <div className="relative rounded-xl border border-gray-200 bg-white p-2 shadow-sm">
@@ -563,7 +604,7 @@ export const PlantingPlanPage: React.FC = () => {
                 })}
               </div>
               <p className="mt-3 text-xs text-gray-400">
-                Coloured circle: pot size · dashed circle: mature size (from plants per m²) · lines connect plants of the same species · 10 cm grid, 10 cm margin. Click a plant to highlight its species.
+                Coloured circle: pot size · dashed circle: mature size (from plants per m²) · lines connect plants of the same group · 10 cm grid, 10 cm margin. Click a plant to highlight its species.
               </p>
             </div>
           )}

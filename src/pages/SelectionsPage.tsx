@@ -17,6 +17,7 @@ import { ProjectShareModal } from '../components/Selections/ProjectShareModal';
 import { ProjectPlanUploader, ProjectPlanUploaderHandle } from '../components/Selections/ProjectPlanUploader';
 import { UserSelection, ProjectZone } from '../lib/supabase';
 import { buildHandover, countTreeSelections, TREE_BENEFITS_PATH } from '../lib/treeBenefits/handover';
+import { useAuth } from '../contexts/AuthContext';
 import type { PlantingPlanHandover } from './PlantingPlanPage';
 import {
   groupSelectionsByCategory,
@@ -688,6 +689,7 @@ export const SelectionsPage: React.FC = () => {
     saveCurrentSelectionsToProject, loadProjectSelections, refreshSelections,
     createZone, updateZone, deleteZone, moveSelectionToZone, duplicateSelectionToZone,
   } = useSelections();
+  const { isAdmin } = useAuth();
 
   const [generatingPDF, setGeneratingPDF] = useState(false);
   const [generatingMoodboard, setGeneratingMoodboard] = useState(false);
@@ -1270,19 +1272,21 @@ export const SelectionsPage: React.FC = () => {
                     );
                   })()}
 
-                  <button
-                    onClick={() => {
-                      if (!currentProject) return;
-                      const plantingPlan: PlantingPlanHandover = { projectId: currentProject.id };
-                      navigate('/planting-plan', { state: { plantingPlan } });
-                    }}
-                    disabled={!currentProject || plantSelections.length === 0}
-                    title={currentProject ? 'Generate a planting plan from this project' : 'Select a project first'}
-                    className="px-3 py-2 bg-lime-700 hover:bg-lime-800 text-white rounded-lg text-sm transition-colors disabled:opacity-50 flex items-center gap-1.5"
-                  >
-                    <Grid3x3 className="w-4 h-4" />
-                    Planting Plan
-                  </button>
+                  {isAdmin && (
+                    <button
+                      onClick={() => {
+                        if (!currentProject) return;
+                        const plantingPlan: PlantingPlanHandover = { projectId: currentProject.id };
+                        navigate('/planting-plan', { state: { plantingPlan } });
+                      }}
+                      disabled={!currentProject || plantSelections.length === 0}
+                      title={currentProject ? 'Generate a planting plan from this project' : 'Select a project first'}
+                      className="px-3 py-2 bg-lime-700 hover:bg-lime-800 text-white rounded-lg text-sm transition-colors disabled:opacity-50 flex items-center gap-1.5"
+                    >
+                      <Grid3x3 className="w-4 h-4" />
+                      Planting Plan
+                    </button>
+                  )}
 
                   <button
                     onClick={async () => {

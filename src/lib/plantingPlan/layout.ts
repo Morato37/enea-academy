@@ -261,7 +261,7 @@ export function generateLayout(species: PlanSpecies[], counts: number[], areaM2:
 
   snapToGrid(items, bed, clampX, clampY);
 
-  const plants: PlacedPlant[] = items.map(it => ({ speciesIndex: it.species, x: it.x, y: it.y }));
+  const plants: PlacedPlant[] = items.map(it => ({ speciesIndex: it.species, x: it.x, y: it.y, group: it.drift }));
   return { bed, plants, conflicts: findConflicts(species, plants) };
 }
 
@@ -386,18 +386,21 @@ export function findConflicts(species: PlanSpecies[], plants: PlacedPlant[]): Sp
   return out;
 }
 
-/** Lines that connect the plants of each species (minimum spanning tree), as in the planting scheme. */
-export function speciesLinks(plants: PlacedPlant[], species: PlanSpecies[]): [number, number][] {
-  const bySpecies = new Map<number, number[]>();
+/**
+ * Lines that connect the plants of each group (drift) with a minimum spanning tree.
+ * Plants that are spread on their own (structural plants, free floaters) are not connected,
+ * and neither are two separate drifts of the same species.
+ */
+export function groupLinks(plants: PlacedPlant[]): [number, number][] {
+  const byGroup = new Map<number, number[]>();
   plants.forEach((p, i) => {
-    // Free floaters are scattered on purpose and are not connected (as in the planting scheme).
-    if (species[p.speciesIndex]?.role === 'Free Floaters') return;
-    const list = bySpecies.get(p.speciesIndex);
+    if (p.group < 0) return;
+    const list = byGroup.get(p.group);
     if (list) list.push(i);
-    else bySpecies.set(p.speciesIndex, [i]);
+    else byGroup.set(p.group, [i]);
   });
   const links: [number, number][] = [];
-  for (const members of bySpecies.values()) {
+  for (const members of byGroup.values()) {
     if (members.length < 2) continue;
     const dist = new Map<number, { d: number; from: number }>();
     for (const m of members.slice(1)) {

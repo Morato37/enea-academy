@@ -127,7 +127,7 @@ export const Header: React.FC = () => {
                       <TreePine className="w-4 h-4 mr-3 text-gray-400" />
                       Tree Benefits
                     </Link>
-                    {user && (
+                    {isAdmin && (
                       <Link
                         to="/planting-plan"
                         className="flex items-center px-4 py-2.5 text-sm text-gray-700 hover:bg-cyan-50 hover:text-cyan-600 transition-colors"
@@ -260,7 +260,7 @@ export const Header: React.FC = () => {
                     <TreePine className="mr-3 h-4 w-4 text-gray-400" />
                     Tree Benefits
                   </Link>
-                  {user && (
+                  {isAdmin && (
                     <Link
                       to="/planting-plan"
                       onClick={() => setMobilePlantsOpen(false)}
