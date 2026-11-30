@@ -1,7 +1,6 @@
 import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSelections } from '../contexts/SelectionsContext';
-import { useAuth } from '../contexts/AuthContext';
 import {
   Trash2, Download, Loader2, Plus, Minus, Save,
   CreditCard as Edit2, RefreshCw, Image, Calendar,
@@ -681,7 +680,6 @@ const ZoneColumn: React.FC<ZoneColumnProps> = ({
 
 export const SelectionsPage: React.FC = () => {
   const navigate = useNavigate();
-  const { isAdmin } = useAuth();
   const {
     selections, projects, sharedProjects, zones, currentProject,
     currentProjectPermission, loading,
@@ -1228,16 +1226,14 @@ export const SelectionsPage: React.FC = () => {
                     Plant Board
                   </button>
 
-                  {isAdmin && (
-                    <button
-                      onClick={() => setMoodboardOpen(true)}
-                      disabled={plantSelections.length === 0}
-                      className="px-3 py-2 bg-emerald-800 hover:bg-emerald-900 text-white rounded-lg text-sm transition-colors disabled:opacity-50 flex items-center gap-1.5"
-                    >
-                      <LayoutGrid className="w-4 h-4" />
-                      Moodboard
-                    </button>
-                  )}
+                  <button
+                    onClick={() => setMoodboardOpen(true)}
+                    disabled={plantSelections.length === 0}
+                    className="px-3 py-2 bg-emerald-800 hover:bg-emerald-900 text-white rounded-lg text-sm transition-colors disabled:opacity-50 flex items-center gap-1.5"
+                  >
+                    <LayoutGrid className="w-4 h-4" />
+                    Moodboard
+                  </button>
 
                   <button
                     onClick={() => triggerExport({ type: 'calendar' })}
@@ -1579,15 +1575,13 @@ export const SelectionsPage: React.FC = () => {
         />
       </div>
 
-      {isAdmin && (
-        <MoodboardExportDialog
-          open={moodboardOpen}
-          onClose={() => setMoodboardOpen(false)}
-          projectName={currentProject?.name || 'Aktuelle Selektion'}
-          plants={moodboardPlants}
-          loadImages={loadMoodboardImages}
-        />
-      )}
+      <MoodboardExportDialog
+        open={moodboardOpen}
+        onClose={() => setMoodboardOpen(false)}
+        projectName={currentProject?.name || 'Aktuelle Selektion'}
+        plants={moodboardPlants}
+        loadImages={loadMoodboardImages}
+      />
 
       {/* ── Modals ───────────────────────────────────────────────────────── */}
 
