@@ -23,6 +23,7 @@ import { TreeBenefitsPage } from './pages/TreeBenefitsPage';
 import { BloomCalendarListPage } from './pages/BloomCalendarListPage';
 import { BloomCalendarEditorPage } from './pages/BloomCalendarEditorPage';
 import { LibraryPage } from './pages/LibraryPage';
+import { PlantingPlanPage } from './pages/PlantingPlanPage';
 
 const AppContent: React.FC = () => {
   const { user, loading } = useAuth();
@@ -121,6 +122,14 @@ const AppContent: React.FC = () => {
                 element={
                   <ProtectedRoute>
                     <TreeBenefitsPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/planting-plan"
+                element={
+                  <ProtectedRoute>
+                    <PlantingPlanPage />
                   </ProtectedRoute>
                 }
               />
