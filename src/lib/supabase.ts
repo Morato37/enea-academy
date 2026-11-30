@@ -137,6 +137,8 @@ export interface Plant {
 
   // Perennial size (only for perennials)
   perennial_size?: string;
+  // Planting density (perennials, grasses, ferns); used by the planting plan
+  plants_per_m2?: number | null;
 
   // Height range in centimeters (applies to all plants)
   height_min_cm?: number | null;

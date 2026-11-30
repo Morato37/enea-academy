@@ -6,8 +6,7 @@ import {
   CreditCard as Edit2, RefreshCw, Image, Calendar,
   MapPin, X, Check, ChevronDown, ChevronRight,
   GripVertical, Layers, Share2, Users, Eye, Lock, Calculator,
-  TreePine, Link, LayoutGrid
-} from 'lucide-react';
+  TreePine, Link, LayoutGrid, Grid3x3 } from 'lucide-react';
 import { generatePDF } from '../lib/pdfExport';
 import { generateMoodboardPDF } from '../lib/moodboardExport';
 import { generateBloomingCalendarPDF } from '../lib/bloomingCalendarExport';
@@ -18,6 +17,7 @@ import { ProjectShareModal } from '../components/Selections/ProjectShareModal';
 import { ProjectPlanUploader, ProjectPlanUploaderHandle } from '../components/Selections/ProjectPlanUploader';
 import { UserSelection, ProjectZone } from '../lib/supabase';
 import { buildHandover, countTreeSelections, TREE_BENEFITS_PATH } from '../lib/treeBenefits/handover';
+import type { PlantingPlanHandover } from './PlantingPlanPage';
 import {
   groupSelectionsByCategory,
   loadZoneAreas, saveZoneAreas, setZoneAreaForCategory,
@@ -1269,6 +1269,20 @@ export const SelectionsPage: React.FC = () => {
                       </button>
                     );
                   })()}
+
+                  <button
+                    onClick={() => {
+                      if (!currentProject) return;
+                      const plantingPlan: PlantingPlanHandover = { projectId: currentProject.id };
+                      navigate('/planting-plan', { state: { plantingPlan } });
+                    }}
+                    disabled={!currentProject || plantSelections.length === 0}
+                    title={currentProject ? 'Generate a planting plan from this project' : 'Select a project first'}
+                    className="px-3 py-2 bg-lime-700 hover:bg-lime-800 text-white rounded-lg text-sm transition-colors disabled:opacity-50 flex items-center gap-1.5"
+                  >
+                    <Grid3x3 className="w-4 h-4" />
+                    Planting Plan
+                  </button>
 
                   <button
                     onClick={async () => {

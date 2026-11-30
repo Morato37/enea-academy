@@ -20,7 +20,7 @@ type FilterMode = 'has' | 'has_not';
 type FilterState = Record<string, FilterMode>;
 
 const ATTRIBUTE_FILTER_GROUPS: Array<{ label: string; fields: (keyof Plant)[] }> = [
-  { label: 'Names and general data', fields: ['botanical_name', 'common_name_de', 'common_name_en', 'image_url', 'layer', 'perennial_size', 'height_min_cm', 'height_max_cm'] },
+  { label: 'Names and general data', fields: ['botanical_name', 'common_name_de', 'common_name_en', 'image_url', 'layer', 'perennial_size', 'plants_per_m2', 'height_min_cm', 'height_max_cm'] },
   { label: 'Plant categories', fields: CATEGORY_FIELDS },
   { label: 'Exposure', fields: ['exposure_sun', 'exposure_shade', 'exposure_halfshade'] },
   { label: 'Soil types', fields: ['soil_sandy', 'soil_clay', 'soil_loamy'] },
