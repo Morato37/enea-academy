@@ -1,26 +1,31 @@
 import React, { useMemo } from 'react';
-import { matureDiameter, POT_DIAMETER_CM, speciesLinks } from '../../lib/plantingPlan';
+import { matureDiameter, POT_DIAMETER_CM, speciesLinks, textColorOn } from '../../lib/plantingPlan';
 import type { PlanSpecies, PlantingLayout } from '../../lib/plantingPlan';
 
 interface PlanViewProps {
   species: PlanSpecies[];
+  /** Display colour per species (same order as species). */
+  colors: string[];
   layout: PlantingLayout;
   showMature: boolean;
   showLinks: boolean;
   showGrid: boolean;
+  /** Show the species number on each plant instead of the black centre dot. */
+  showNumbers: boolean;
   /** Species to emphasise (the others are dimmed); null shows all. */
   highlight: number | null;
   onSelectSpecies: (index: number | null) => void;
 }
 
 const PAD = 45;
+
 /** Extra room on the right for the height label. */
 const RIGHT_LABEL = 30;
 const DOT_CM = 2.2;
 
 /** The planting plan drawn to scale (1 SVG unit = 1 cm). */
 export const PlanView: React.FC<PlanViewProps> = ({
-  species, layout, showMature, showLinks, showGrid, highlight, onSelectSpecies,
+  species, colors, layout, showMature, showLinks, showGrid, showNumbers, highlight, onSelectSpecies,
 }) => {
   const { bed, plants, conflicts } = layout;
   const W = bed.widthCm;
@@ -71,7 +76,7 @@ export const PlanView: React.FC<PlanViewProps> = ({
         return (
           <circle
             key={`m${i}`} cx={p.x} cy={p.y} r={d / 2}
-            fill={s.color} fillOpacity={0.32 * dim(p.speciesIndex)}
+            fill={colors[p.speciesIndex]} fillOpacity={0.22 * dim(p.speciesIndex)}
             stroke="#374151" strokeOpacity={0.75 * dim(p.speciesIndex)} strokeWidth={0.6 * unit}
             strokeDasharray={`${3 * unit} ${2 * unit}`}
           />
@@ -95,8 +100,22 @@ export const PlanView: React.FC<PlanViewProps> = ({
             onClick={e => { e.stopPropagation(); onSelectSpecies(highlight === p.speciesIndex ? null : p.speciesIndex); }}
           >
             <title>{s.botanicalName}</title>
-            <circle cx={p.x} cy={p.y} r={POT_DIAMETER_CM[s.potSize] / 2} fill={s.color} fillOpacity={o} />
-            <circle cx={p.x} cy={p.y} r={DOT_CM * Math.min(unit, 2)} fill="#111827" fillOpacity={o} />
+            <circle
+              cx={p.x} cy={p.y} r={POT_DIAMETER_CM[s.potSize] / 2}
+              fill={colors[p.speciesIndex]} fillOpacity={o}
+              stroke="#ffffff" strokeOpacity={o} strokeWidth={1.2 * unit}
+            />
+            {showNumbers ? (
+              <text
+                x={p.x} y={p.y} textAnchor="middle" dominantBaseline="central"
+                fontSize={Math.max(6, POT_DIAMETER_CM[s.potSize] * 0.62)} fontWeight={700}
+                fill={textColorOn(colors[p.speciesIndex])} fillOpacity={o}
+              >
+                {p.speciesIndex + 1}
+              </text>
+            ) : (
+              <circle cx={p.x} cy={p.y} r={DOT_CM * Math.min(unit, 2)} fill="#111827" fillOpacity={o} />
+            )}
             {conflictPlants.has(i) && (
               <circle cx={p.x} cy={p.y} r={POT_DIAMETER_CM[s.potSize] / 2 + 3 * unit} fill="none" stroke="#dc2626" strokeWidth={1.4 * unit} />
             )}

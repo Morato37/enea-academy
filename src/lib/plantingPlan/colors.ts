@@ -5,10 +5,13 @@ const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', '
 /** Used when a perennial has no flower colour in the catalog. */
 export const FALLBACK_FLOWER_COLOR = '#b9a7c9';
 
-/** Distinct greens for grasses and ferns, light to dark, alternating so neighbours in the list differ. */
+/**
+ * Greens for grasses and ferns, spread over hue (yellow-green to blue-green) and lightness,
+ * ordered so that consecutive entries differ clearly.
+ */
 const GREENS = [
-  '#7fb069', '#3f7d4e', '#a8c686', '#5a9367', '#c5d86d', '#2e5e3e',
-  '#8fbf9f', '#4f772d', '#b5d99c', '#6a994e', '#90a955', '#386641',
+  '#6aa84f', '#1e5631', '#b5cf3a', '#2f8f83', '#8fd18a', '#4b6b1f',
+  '#3c9d5d', '#c9e4a5', '#0f4d4a', '#99a83a', '#5fbfa0', '#2d3f12',
 ];
 
 function normalizeHex(value: unknown): string | null {
@@ -66,4 +69,87 @@ export function flowerColor(row: Record<string, unknown>): string | null {
 /** The n-th green shade; each grass or fern species gets its own. */
 export function greenShade(index: number): string {
   return GREENS[index % GREENS.length];
+}
+
+// ── Keeping species apart ─────────────────────────────────────────────
+
+function hexToRgb(hex: string): [number, number, number] {
+  return [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  const c = (v: number) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, '0');
+  return `#${c(r)}${c(g)}${c(b)}`;
+}
+
+/** CIE L*a*b* (D65), used to measure how different two colours look. */
+function toLab(hex: string): [number, number, number] {
+  const lin = (v: number) => {
+    const c = v / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const [r, g, b] = hexToRgb(hex).map(lin);
+  const x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047;
+  const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883;
+  const f = (t: number) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+  return [116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z))];
+}
+
+function difference(a: string, b: string): number {
+  const [l1, a1, b1] = toLab(a);
+  const [l2, a2, b2] = toLab(b);
+  return Math.hypot(l1 - l2, a1 - a2, b1 - b2);
+}
+
+function hslToHex(h: number, s: number, l: number): string {
+  const k = (n: number) => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return rgbToHex(f(0) * 255, f(8) * 255, f(4) * 255);
+}
+
+/** Colours that look clearly different (Lab distance) are kept; closer ones are adjusted. */
+const MIN_DIFFERENCE = 22;
+
+/**
+ * Display colours for the species of a plan. Each species keeps its own colour when it is clearly
+ * different from the ones before it; otherwise it gets the nearest variant (lighter, darker or a small
+ * hue shift) that stands apart, so a pink stays pink and a green stays green.
+ */
+export function distinctColors(colors: string[]): string[] {
+  const out: string[] = [];
+  for (const base of colors) {
+    const hex = normalizeHex(base) ?? FALLBACK_FLOWER_COLOR;
+    const nearest = (c: string) => out.reduce((m, o) => Math.min(m, difference(c, o)), Infinity);
+    if (nearest(hex) >= MIN_DIFFERENCE) {
+      out.push(hex);
+      continue;
+    }
+    const { h, s, l } = hsl(hex);
+    let best = hex;
+    let bestScore = -Infinity;
+    for (const dl of [0, -0.12, 0.12, -0.22, 0.2, -0.3]) {
+      for (const dh of [0, -18, 18, -35, 35]) {
+        const cl = Math.min(0.85, Math.max(0.18, l + dl));
+        const cs = Math.min(1, Math.max(0.25, s));
+        const c = hslToHex((h + dh + 360) % 360, cs, cl);
+        // Prefer enough distance with as little change as possible.
+        const room = Math.min(nearest(c), MIN_DIFFERENCE * 1.5);
+        const score = room - difference(c, hex) * 0.25;
+        if (score > bestScore) {
+          bestScore = score;
+          best = c;
+        }
+      }
+    }
+    out.push(best);
+  }
+  return out;
+}
+
+/** Black or white text, whichever reads better on the given colour. */
+export function textColorOn(hex: string): string {
+  const [r, g, b] = hexToRgb(normalizeHex(hex) ?? '#888888');
+  return 0.299 * r + 0.587 * g + 0.114 * b > 160 ? '#111827' : '#ffffff';
 }
