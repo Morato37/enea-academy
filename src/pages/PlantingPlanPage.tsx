@@ -7,6 +7,8 @@ import {
   addSpecies,
   buildSpecies,
   calculatedQuantities,
+  distinctColors,
+  textColorOn,
   generateLayout,
   makeBed,
   matureDiameter,
@@ -55,6 +57,7 @@ export const PlantingPlanPage: React.FC = () => {
   const [showMature, setShowMature] = useState(true);
   const [showLinks, setShowLinks] = useState(true);
   const [showGrid, setShowGrid] = useState(true);
+  const [showNumbers, setShowNumbers] = useState(false);
   const [highlight, setHighlight] = useState<number | null>(null);
 
   const areaM2 = useMemo(() => {
@@ -192,18 +195,29 @@ export const PlantingPlanPage: React.FC = () => {
   const calc = useMemo(() => calculatedQuantities(species, areaM2), [species, areaM2]);
   const counts = useMemo(() => quantities(species, areaM2), [species, areaM2]);
 
+  // Display colours: the catalog colours, adjusted where two species would look alike.
+  const colors = useMemo(() => distinctColors(species.map(s => s.color)), [species]);
+
   // ── Layout (debounced: large beds take a moment) ──────────────────────
-  const [layout, setLayout] = useState<PlantingLayout | null>(null);
+  // The plan keeps the species list it was computed from: its plants refer to species by index,
+  // so drawing it with a newer list (after "Clear all" or removing a plant) would mix them up.
+  const [plan, setPlan] = useState<{ layout: PlantingLayout; species: PlanSpecies[]; colors: string[] } | null>(null);
   const [computing, setComputing] = useState(false);
   useEffect(() => {
-    if (!areaM2 || !species.length) { setLayout(null); return; }
+    if (!areaM2 || !species.length) {
+      setPlan(null);
+      setComputing(false);
+      return;
+    }
     setComputing(true);
     const timer = window.setTimeout(() => {
-      setLayout(generateLayout(species, counts, areaM2, seed));
+      setPlan({ layout: generateLayout(species, counts, areaM2, seed), species, colors });
       setComputing(false);
     }, 200);
     return () => window.clearTimeout(timer);
-  }, [species, counts, areaM2, seed]);
+  }, [species, counts, colors, areaM2, seed]);
+  const shownPlan = areaM2 && species.length ? plan : null;
+  const layout = shownPlan?.layout ?? null;
 
   const bed = areaM2 ? makeBed(areaM2) : null;
   const totalPlants = counts.reduce((a, b) => a + b, 0);
@@ -355,7 +369,12 @@ export const PlantingPlanPage: React.FC = () => {
                             className="flex items-center gap-2 text-left"
                             title="Highlight in the plan"
                           >
-                            <span className="inline-block h-3.5 w-3.5 shrink-0 rounded-full border border-black/10" style={{ backgroundColor: s.color }} />
+                            <span
+                              className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-black/10 text-[9px] font-semibold"
+                              style={{ backgroundColor: colors[i], color: textColorOn(colors[i]) }}
+                            >
+                              {showNumbers ? i + 1 : ''}
+                            </span>
                             <span className="italic text-gray-800 leading-tight">{s.botanicalName}</span>
                           </button>
                         </td>
@@ -460,6 +479,7 @@ export const PlantingPlanPage: React.FC = () => {
               ['Mature size', showMature, setShowMature],
               ['Lines', showLinks, setShowLinks],
               ['Grid', showGrid, setShowGrid],
+              ['Numbers', showNumbers, setShowNumbers],
             ].map(([label, value, set]) => (
               <label key={label as string} className="flex items-center gap-1.5 text-sm text-gray-700 cursor-pointer">
                 <input
@@ -482,13 +502,15 @@ export const PlantingPlanPage: React.FC = () => {
           </div>
 
           <div className="relative rounded-xl border border-gray-200 bg-white p-2 shadow-sm">
-            {layout ? (
+            {shownPlan ? (
               <PlanView
-                species={species}
-                layout={layout}
+                species={shownPlan.species}
+                colors={shownPlan.colors}
+                layout={shownPlan.layout}
                 showMature={showMature}
                 showLinks={showLinks}
                 showGrid={showGrid}
+                showNumbers={showNumbers}
                 highlight={highlight}
                 onSelectSpecies={setHighlight}
               />
@@ -521,8 +543,11 @@ export const PlantingPlanPage: React.FC = () => {
                               onClick={() => setHighlight(highlight === i ? null : i)}
                               className={`flex w-full items-center gap-2 rounded px-1 text-left text-xs ${highlight === i ? 'bg-cyan-50' : 'hover:bg-gray-50'}`}
                             >
-                              <span className="relative inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full" style={{ backgroundColor: s.color }}>
-                                <span className="h-1.5 w-1.5 rounded-full bg-gray-900" />
+                              <span
+                                className="relative inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full ring-1 ring-black/10 text-[10px] font-semibold"
+                                style={{ backgroundColor: colors[i], color: textColorOn(colors[i]) }}
+                              >
+                                {showNumbers ? i + 1 : <span className="h-1.5 w-1.5 rounded-full bg-gray-900" />}
                               </span>
                               <span className="italic text-gray-800 truncate">{s.botanicalName}</span>
                               <span className="ml-auto shrink-0 text-gray-500">
