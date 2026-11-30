@@ -48,18 +48,36 @@ export const ResultsPanel: React.FC<ResultsPanelProps> = ({
 
   useEffect(() => {
     if (plants.length === 0) return;
+    let cancelled = false;
     const ids = plants.map(p => p.id);
-    supabase
-      .from('plant_images')
-      .select('plant_id, image_url, is_primary, display_order')
-      .in('plant_id', ids)
-      .order('is_primary', { ascending: false })
-      .order('display_order', { ascending: true })
-      .limit(5000)
-      .then(({ data }) => {
-        if (!data) return;
+    // Load in id chunks (keeps the URL short) and page each chunk,
+    // since Supabase returns at most 1000 rows per request.
+    const chunkSize = 200;
+    const pageSize = 1000;
+    const loadChunk = async (chunk: number[]) => {
+      const rows: { plant_id: number; image_url: string; is_primary: boolean; display_order: number }[] = [];
+      for (let offset = 0; ; offset += pageSize) {
+        const { data, error } = await supabase
+          .from('plant_images')
+          .select('plant_id, image_url, is_primary, display_order')
+          .in('plant_id', chunk)
+          .order('is_primary', { ascending: false })
+          .order('display_order', { ascending: true })
+          .order('id')
+          .range(offset, offset + pageSize - 1);
+        if (error) throw error;
+        rows.push(...(data || []));
+        if (!data || data.length < pageSize) break;
+      }
+      return rows;
+    };
+    const chunks: number[][] = [];
+    for (let i = 0; i < ids.length; i += chunkSize) chunks.push(ids.slice(i, i + chunkSize));
+    Promise.all(chunks.map(loadChunk))
+      .then(results => {
+        if (cancelled) return;
         const map = new Map<number, string[]>();
-        for (const img of data) {
+        for (const img of results.flat()) {
           const existing = map.get(img.plant_id) || [];
           if (img.image_url && !existing.includes(img.image_url)) {
             existing.push(img.image_url);
@@ -67,7 +85,9 @@ export const ResultsPanel: React.FC<ResultsPanelProps> = ({
           map.set(img.plant_id, existing);
         }
         setPlantImagesMap(map);
-      });
+      })
+      .catch(err => console.error('Error fetching plant images:', err));
+    return () => { cancelled = true; };
   }, [plants]);
   const [selectedUsageCategories, setSelectedUsageCategories] = useState<PlantUsageCategory[]>([]);
   const [selectedPlantCategories, setSelectedPlantCategories] = useState<PlantCategory[]>([]);

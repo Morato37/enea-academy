@@ -141,13 +141,9 @@ export async function getPlantsByZone(zoneCode: string, usageCategories?: string
   try {
     const zoneKey = `zone_${zoneCode.toLowerCase()}` as const;
 
-    let query = supabase
-      .from('plants_flat')
-      .select('*')
-      .eq(zoneKey, true);
+    const orConditions: string[] = [];
 
     if (usageCategories && usageCategories.length > 0) {
-      const orConditions: string[] = [];
 
       usageCategories.forEach(category => {
         // Map category names to database column names
@@ -177,16 +173,34 @@ export async function getPlantsByZone(zoneCode: string, usageCategories?: string
 
         orConditions.push(`${dbColumn}.eq.true`);
       });
+    }
 
+    // The query builder is mutable, so build a fresh query for every page.
+    const buildQuery = () => {
+      let query = supabase
+        .from('plants_flat')
+        .select('*')
+        .eq(zoneKey, true);
       if (orConditions.length > 0) {
         query = query.or(orConditions.join(','));
       }
+      return query;
+    };
+
+    // Supabase returns at most 1000 rows per request, so page through the result.
+    const pageSize = 1000;
+    const all: any[] = [];
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await buildQuery()
+        .order('botanical_name')
+        .order('id')
+        .range(offset, offset + pageSize - 1);
+      if (error) throw error;
+      const page = data || [];
+      all.push(...page);
+      if (page.length < pageSize) break;
     }
-
-    const { data, error } = await query.order('botanical_name');
-
-    if (error) throw error;
-    return data || [];
+    return all;
   } catch (error) {
     console.error('Error fetching plants by zone:', error);
     return [];
