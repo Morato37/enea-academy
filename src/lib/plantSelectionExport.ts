@@ -1,6 +1,8 @@
 import jsPDF from 'jspdf';
 import { UserSelection, supabase } from './supabase';
 import { withBrandFonts } from './pdfFonts';
+import { isInvasiveIn } from './invasive';
+import { drawInvasiveKey, drawInvasiveMark } from './invasivePdf';
 
 const loadPlantImage = async (plantId: number): Promise<string | null> => {
   try {
@@ -253,8 +255,12 @@ interface Section { area: string | null; cells: Cell[] }
 export const generatePlantSelectionPDF = async (
   selections: UserSelection[],
   projectName?: string,
-  language: 'de' | 'en' = 'de'
+  language: 'de' | 'en' = 'de',
+  /** Country of the project site: plants on its invasive list get a warning mark. */
+  siteCountry?: string | null,
 ): Promise<void> => {
+  const isInvasive = (p: NonNullable<UserSelection['plant']>) => !!siteCountry && isInvasiveIn(p, siteCountry);
+  const anyInvasive = selections.some(s => s.plant && isInvasive(s.plant));
   // One zone (export from a zone's button): the zone name goes into the header, as in the booklet.
   // Several zones (whole project): all plants together, each once, so the pages are filled;
   // the header then shows only "Project | Planting concept".
@@ -322,6 +328,12 @@ export const generatePlantSelectionPDF = async (
 
     // footer: page number left, "© year enea" right
     doc.text(String(pageNo), MARGIN_L, FOOTER_BASELINE);
+    if (anyInvasive && siteCountry) {
+      drawInvasiveKey(doc, MARGIN_L + 14, FOOTER_BASELINE, siteCountry, language, 9);
+      doc.setFont('helvetica', 'light');
+      doc.setFontSize(HEADER_SIZE);
+      doc.setTextColor(...TEXT_GREY);
+    }
     const markW = mark ? MARK_H * mark.ratio : 0;
     if (mark) doc.addImage(mark.data, 'PNG', RIGHT - markW, FOOTER_BASELINE - MARK_H + 0.35, markW, MARK_H);
     doc.setFontSize(8);
@@ -368,8 +380,10 @@ export const generatePlantSelectionPDF = async (
 
     // characteristic icons under the names
     const iconY = y + 2.2;
+    const invasiveSlots = isInvasive(plant) ? 1 : 0;
+    if (invasiveSlots) drawInvasiveMark(doc, x, iconY, ICON_SIZE);
     ICON_DEFS.filter(def => def.check(plant)).forEach((def, i) => {
-      const iconX = x + i * (ICON_SIZE + ICON_GAP);
+      const iconX = x + (i + invasiveSlots) * (ICON_SIZE + ICON_GAP);
       if (iconX + ICON_SIZE > x + CELL_W) return;
       if (def.drawFn) {
         def.drawFn(doc, iconX, iconY, ICON_SIZE);

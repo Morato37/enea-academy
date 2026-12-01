@@ -3,10 +3,13 @@ import { MapPin, Loader2, Info, X, ChevronDown } from 'lucide-react';
 import { getZoneConfidenceLabel, getZoneConfidenceColor } from '../../lib/zoneDetection';
 import { detectZoneForLocation, ZoneDetectionHelperResult } from '../../lib/zoneDetectionHelper';
 import { nominatimService, GeocodingResult } from '../../lib/nominatimService';
+import type { SiteLocation } from '../../lib/siteLocation';
 
 interface LocationFilterProps {
   onRegionDetected?: (regions: string[]) => void;
   onZoneDetected?: (zones: string[]) => void;
+  /** The place found by the address search (null when cleared), incl. its country. */
+  onLocationDetected?: (location: SiteLocation | null) => void;
   mode: 'zones' | 'regions'; // 'zones' for plants, 'regions' for stones
 }
 
@@ -14,6 +17,7 @@ interface LocationFilterProps {
 export const LocationFilter: React.FC<LocationFilterProps> = ({
   onRegionDetected,
   onZoneDetected,
+  onLocationDetected,
   mode
 }) => {
   const [address, setAddress] = useState('');
@@ -82,6 +86,15 @@ export const LocationFilter: React.FC<LocationFilterProps> = ({
         suggestion.longitude,
         suggestion.cityName
       );
+      if (suggestion.countryCode) {
+        onLocationDetected?.({
+          label: suggestion.cityName || suggestion.displayName,
+          countryCode: suggestion.countryCode.toUpperCase(),
+          lat: suggestion.latitude,
+          lon: suggestion.longitude,
+          zone: result.zone,
+        });
+      }
 
       if (mode === 'zones') {
         setZoneResult(result);
@@ -109,6 +122,7 @@ export const LocationFilter: React.FC<LocationFilterProps> = ({
     setDetectedRegion(null);
     setSelectedZones([]);
     setSelectedRegions([]);
+    onLocationDetected?.(null);
     if (mode === 'zones') {
       onZoneDetected?.([]);
     } else {
@@ -138,6 +152,15 @@ export const LocationFilter: React.FC<LocationFilterProps> = ({
         firstResult.longitude,
         firstResult.cityName
       );
+      if (firstResult.countryCode) {
+        onLocationDetected?.({
+          label: firstResult.cityName || firstResult.displayName,
+          countryCode: firstResult.countryCode.toUpperCase(),
+          lat: firstResult.latitude,
+          lon: firstResult.longitude,
+          zone: result.zone,
+        });
+      }
 
       if (mode === 'zones') {
         setZoneResult(result);

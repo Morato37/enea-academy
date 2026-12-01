@@ -68,6 +68,7 @@ function makeSpecies(row: Record<string, unknown>, kind: PlantKind, green: strin
     quantityOverride: null,
     color: green ?? flower ?? FALLBACK_FLOWER_COLOR,
     colorIsFallback: kind === 'perennial' && !flower,
+    invasiveCountries: Array.isArray(row.invasive_countries) ? (row.invasive_countries as string[]) : [],
   };
 }
 

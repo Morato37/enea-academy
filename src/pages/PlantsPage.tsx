@@ -6,6 +6,8 @@ import { Loader2, RefreshCw, ChevronLeft, ChevronRight } from 'lucide-react';
 import { LayerDistribution } from '../components/LayerDistribution';
 import { GardenStylesPanel } from '../components/GardenStylesPanel';
 import { usePlantsPage } from '../contexts/PlantsPageContext';
+import { useSelections } from '../contexts/SelectionsContext';
+import type { SiteLocation } from '../lib/siteLocation';
 
 const PAGE_SIZE = 30;
 
@@ -25,6 +27,10 @@ export const PlantsPage: React.FC = () => {
   const [pageInput, setPageInput] = useState('');
   const [layerPanelOpen, setLayerPanelOpen] = useState(true);
   const [gardenStylesPanelOpen, setGardenStylesPanelOpen] = useState(true);
+  // Invasive warnings follow the address searched here, otherwise the site of the current selection/project.
+  const { siteLocation, setSiteLocation } = useSelections();
+  const [catalogLocation, setCatalogLocation] = useState<SiteLocation | null>(null);
+  const siteCountry = catalogLocation?.countryCode ?? siteLocation?.countryCode ?? null;
 
   // Reset to first page whenever filters change
   useEffect(() => {
@@ -100,6 +106,10 @@ export const PlantsPage: React.FC = () => {
           <aside className="lg:col-span-1 space-y-6 lg:sticky lg:top-4 lg:self-start lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto">
             <LocationFilter
               mode="zones"
+              onLocationDetected={(location) => {
+                setCatalogLocation(location);
+                if (location) void setSiteLocation(location, { fromSearch: true });
+              }}
               onZoneDetected={(zones) => {
                 setFilters((prevFilters) => ({
                   ...prevFilters,
@@ -128,6 +138,7 @@ export const PlantsPage: React.FC = () => {
                     <PlantCard
                       key={plant.id}
                       plant={plant}
+                      siteCountry={siteCountry}
                       images={plantImagesMap.get(plant.id) || (plant.image_url ? [plant.image_url] : [])}
                     />
                   ))}

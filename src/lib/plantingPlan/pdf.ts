@@ -3,6 +3,8 @@ import { withBrandFonts } from '../pdfFonts';
 import { groupLinks, matureDiameter } from './layout';
 import { POT_DIAMETER_CM } from './sizes';
 import { textColorOn } from './colors';
+import { isInvasiveIn } from '../invasive';
+import { drawInvasiveKey, drawInvasiveMark } from '../invasivePdf';
 import type { PlanSpecies, PlantingLayout, PlantRole } from './types';
 
 /**
@@ -22,6 +24,8 @@ export interface PlantingPlanPdfOptions {
   showLinks: boolean;
   showGrid: boolean;
   showNumbers: boolean;
+  /** Country of the project site: species on its invasive list are marked in the legend. */
+  siteCountry?: string | null;
 }
 
 const PAGE_W = 420;
@@ -240,7 +244,11 @@ export async function createPlantingPlanPdf(o: PlantingPlanPdfOptions): Promise<
       const nameX = PANEL_X + sym * 2 + 2.2;
       const nameW = RIGHT - doc.getTextWidth(detail) - 3 - nameX;
       doc.setFont('helvetica', 'lightitalic');
-      doc.text(fit(doc, s.botanicalName, nameW), nameX, cy, { baseline: 'middle' });
+      const isInvasive = !!o.siteCountry && isInvasiveIn({ invasive_countries: s.invasiveCountries }, o.siteCountry);
+      const markSize = Math.min(3, rowH * 0.6);
+      const name = fit(doc, s.botanicalName, isInvasive ? nameW - markSize - 1.5 : nameW);
+      doc.text(name, nameX, cy, { baseline: 'middle' });
+      if (isInvasive) drawInvasiveMark(doc, nameX + doc.getTextWidth(name) + 1.2, cy - markSize * 0.5, markSize);
       y += rowH;
     }
     y += rowH * 0.3;
@@ -283,6 +291,10 @@ export async function createPlantingPlanPdf(o: PlantingPlanPdfOptions): Promise<
   doc.setLineWidth(0.2);
   doc.line(keyX - 3.4, y, keyX + 3.4, y);
   doc.text('Line: plants of one group (same species)', keyX + 6, y + 1);
+  if (o.siteCountry && species.some(s => isInvasiveIn({ invasive_countries: s.invasiveCountries }, o.siteCountry))) {
+    y += 7;
+    drawInvasiveKey(doc, keyX - 1.5, y + 1, o.siteCountry, 'en', 8);
+  }
 
   // ── Footer ──
   doc.setFont('helvetica', 'light');

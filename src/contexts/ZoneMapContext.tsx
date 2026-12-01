@@ -7,6 +7,7 @@ import { LatLngTuple } from 'leaflet';
 import { findNearestPostalCode } from '../lib/reverseGeocode';
 import { detectZoneForLocation } from '../lib/zoneDetectionHelper';
 import { getRegionNameFromZone } from '../lib/coordinateToZone';
+import { useSelections } from './SelectionsContext';
 
 type SunExposure = 'sun' | 'shade' | 'halfshade';
 
@@ -59,6 +60,7 @@ interface StoredState {
 }
 
 export const ZoneMapProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+  const { setSiteLocation } = useSelections();
   const [selectedLocation, setSelectedLocation] = useState<PostalCodeResult | null>(null);
   const [mapCenter, setMapCenter] = useState<LatLngTuple>(defaultCenter);
   const [mapZoom, setMapZoom] = useState(defaultZoom);
@@ -152,6 +154,16 @@ export const ZoneMapProvider: React.FC<{ children: ReactNode }> = ({ children })
   const handleLocationSelect = async (result: PostalCodeResult) => {
     setManualZone(null);
     setSelectedLocation(result);
+    // The searched place becomes the site of the current selection (or of a project without one).
+    if (result.countryCode) {
+      void setSiteLocation({
+        label: [result.postalCode, result.cityName].filter(Boolean).join(' ') || result.regionName || result.countryCode,
+        countryCode: result.countryCode.toUpperCase(),
+        lat: result.latitude,
+        lon: result.longitude,
+        zone: result.zoneCode,
+      }, { fromSearch: true });
+    }
     setMapCenter([result.latitude, result.longitude]);
     setMapZoom(12);
     setLoading(true);

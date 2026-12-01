@@ -24,6 +24,8 @@ export interface PlanSpecies {
   color: string;
   /** True when the plant has no flower colour in the catalog (colour is a fallback). */
   colorIsFallback: boolean;
+  /** ISO codes of the countries where the species is listed as invasive (plants_flat.invasive_countries). */
+  invasiveCountries?: string[];
 }
 
 /** A plant that was imported but is not part of a perennial planting plan. */

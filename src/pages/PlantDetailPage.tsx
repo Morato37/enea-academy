@@ -4,6 +4,7 @@ import { supabase, Plant } from '../lib/supabase';
 import { ArrowLeft, Save, Loader, X, Star, Upload, Check, AlertCircle, Clock, Copy } from 'lucide-react';
 import { ImageUploader } from '../components/Admin/ImageUploader';
 import { useAutoSave } from '../lib/useAutoSave';
+import { INVASIVE_LISTS } from '../lib/invasive';
 
 export const PlantDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -596,6 +597,27 @@ export const PlantDetailPage: React.FC = () => {
                   />
                   <span className="text-sm text-gray-900">CH Native</span>
                 </label>
+
+                {INVASIVE_LISTS.map(list => {
+                  const listed = (plant.invasive_countries || []).includes(list.code);
+                  return (
+                    <label key={list.code} className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={listed}
+                        onChange={(e) => {
+                          const others = (plant.invasive_countries || []).filter(c => c !== list.code);
+                          setPlant({ ...plant, invasive_countries: e.target.checked ? [...others, list.code] : others });
+                        }}
+                        className="w-4 h-4 text-red-600 border-gray-300 rounded focus:ring-red-500"
+                      />
+                      <span className="text-sm text-gray-900">Invasive in {list.name}</span>
+                    </label>
+                  );
+                })}
+                <p className="mt-1 ml-6 text-xs text-gray-500">
+                  Shown as a warning only for projects whose site is in that country
+                </p>
 
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input

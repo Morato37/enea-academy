@@ -139,6 +139,8 @@ export interface Plant {
   perennial_size?: string;
   // Planting density (perennials, grasses, ferns); used by the planting plan
   plants_per_m2?: number | null;
+  // ISO codes of the countries where the species is listed as invasive (see lib/invasive.ts)
+  invasive_countries?: string[] | null;
 
   // Height range in centimeters (applies to all plants)
   height_min_cm?: number | null;
@@ -237,6 +239,12 @@ export interface Project {
   name: string;
   description?: string;
   folder_url?: string;
+  // Site of the project (see lib/siteLocation.ts)
+  location_label?: string | null;
+  location_country?: string | null;
+  location_lat?: number | null;
+  location_lon?: number | null;
+  location_zone?: string | null;
   created_at: string;
   updated_at: string;
 }
