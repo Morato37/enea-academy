@@ -2,6 +2,7 @@ import jsPDF from 'jspdf';
 import { UserSelection } from './supabase';
 
 import { withBrandFonts } from './pdfFonts';
+import { invasiveLabel, isInvasiveIn } from './invasive';
 const MONTHS_DE = [
   { key: 'jan', label: 'Jan' },
   { key: 'feb', label: 'Feb' },
@@ -46,7 +47,9 @@ const hexToRgb = (hex: string): { r: number; g: number; b: number } => {
 export const generateBloomingCalendarPDF = async (
   selections: UserSelection[],
   _projectName?: string,
-  language: 'de' | 'en' = 'de'
+  language: 'de' | 'en' = 'de',
+  /** Country of the project site: plants on its invasive list get a remark. */
+  siteCountry?: string | null,
 ): Promise<void> => {
   const doc = new jsPDF('landscape', 'mm', 'a3');
   await withBrandFonts(doc);
@@ -199,6 +202,7 @@ export const generateBloomingCalendarPDF = async (
       if (!plant) continue;
 
       const remarks: string[] = [];
+      if (siteCountry && isInvasiveIn(plant, siteCountry)) remarks.push(invasiveLabel(siteCountry, language).toUpperCase());
       if (language === 'de') {
         if (plant.characteristic_native) remarks.push('heimisch');
         if (plant.characteristic_butterflies) remarks.push('Schmetterlinge');

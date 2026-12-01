@@ -5,6 +5,9 @@ import {
 } from '../lib/supabase';
 import { useAuth } from './AuthContext';
 import { setShrubSalesDetails, setTreeSalesDetails, ShrubSalesDetails, TreeSalesDetails } from '../lib/plantCategories';
+import {
+  loadDraftLocation, locationFromProject, locationToProjectColumns, saveDraftLocation, SiteLocation,
+} from '../lib/siteLocation';
 
 interface SelectionsContextType {
   selections: UserSelection[];
@@ -48,6 +51,15 @@ interface SelectionsContextType {
   removeProjectShare: (shareId: string) => Promise<void>;
   updateProjectShare: (shareId: string, permission: 'view' | 'edit') => Promise<void>;
   searchUsers: (query: string) => Promise<UserSearchResult[]>;
+  // Site location of the current selection / project
+  /** Site of the current project, or of the unsaved current selection. */
+  siteLocation: SiteLocation | null;
+  /**
+   * Sets the site. Without a project it is kept for the current selection and saved with the project
+   * when the selection is saved. With a project it is stored on the project; a location from a search
+   * (fromSearch) only fills in a project that has none yet, so browsing elsewhere does not move it.
+   */
+  setSiteLocation: (location: SiteLocation | null, options?: { fromSearch?: boolean }) => Promise<void>;
 }
 
 const SelectionsContext = createContext<SelectionsContextType | undefined>(undefined);
@@ -68,6 +80,11 @@ export const SelectionsProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [zones, setZones] = useState<ProjectZone[]>([]);
   const [currentProject, setCurrentProjectState] = useState<Project | null>(null);
   const [loading, setLoading] = useState(false);
+  const [draftLocation, setDraftLocation] = useState<SiteLocation | null>(null);
+
+  useEffect(() => {
+    setDraftLocation(loadDraftLocation(user?.id));
+  }, [user?.id]);
 
   const currentProjectPermission = useMemo((): 'owner' | 'view' | 'edit' | null => {
     if (!currentProject || !user) return null;
@@ -471,6 +488,21 @@ export const SelectionsProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
       const project = projects.find(p => p.id === projectId);
       if (project) setCurrentProjectState(project);
+
+      // The site chosen for the current selection goes with it, unless the project already has one.
+      if (draftLocation) {
+        const { data: located } = await supabase
+          .from('projects')
+          .update(locationToProjectColumns(draftLocation))
+          .eq('id', projectId)
+          .is('location_country', null)
+          .select()
+          .maybeSingle();
+        if (located) setCurrentProjectState(located as Project);
+        setDraftLocation(null);
+        saveDraftLocation(user.id, null);
+        await fetchProjects();
+      }
       await Promise.all([fetchSelections(projectId), fetchZones(projectId)]);
     } catch (error) {
       console.error('Error saving selections to project:', error);
@@ -672,6 +704,35 @@ export const SelectionsProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }
   };
 
+  const siteLocation = useMemo(
+    () => (currentProject ? locationFromProject(currentProject) : draftLocation),
+    [currentProject, draftLocation],
+  );
+
+  const setSiteLocation = async (location: SiteLocation | null, options?: { fromSearch?: boolean }) => {
+    if (!currentProject) {
+      setDraftLocation(location);
+      saveDraftLocation(user?.id, location);
+      return;
+    }
+    if (options?.fromSearch && (locationFromProject(currentProject) || !location)) return;
+    if (currentProjectPermission !== 'owner' && currentProjectPermission !== 'edit') return;
+    try {
+      const { data, error } = await supabase
+        .from('projects')
+        .update(locationToProjectColumns(location))
+        .eq('id', currentProject.id)
+        .select()
+        .maybeSingle();
+      if (error) throw error;
+      const updated = (data as Project | null) ?? { ...currentProject, ...locationToProjectColumns(location) };
+      setCurrentProjectState(updated);
+      setProjects(prev => prev.map(p => (p.id === updated.id ? { ...p, ...locationToProjectColumns(location) } : p)));
+    } catch (error) {
+      console.error('Error saving project location:', error);
+    }
+  };
+
   const value: SelectionsContextType = {
     selections,
     projects,
@@ -712,6 +773,8 @@ export const SelectionsProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     removeProjectShare,
     updateProjectShare,
     searchUsers,
+    siteLocation,
+    setSiteLocation,
   };
 
   return <SelectionsContext.Provider value={value}>{children}</SelectionsContext.Provider>;

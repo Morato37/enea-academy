@@ -6,6 +6,7 @@ import { TileCombinationModal } from '../Stones/TileCombinationModal';
 import { UsageCategorySelector, PlantUsageCategory, usageCategoryLabels } from './UsageCategorySelector';
 import { PlantCategorySelector, PlantCategory } from './PlantCategorySelector';
 import { useSelections } from '../../contexts/SelectionsContext';
+import { useZoneMap } from '../../contexts/ZoneMapContext';
 import { Leaf, Mountain, X, ArrowLeft, Sun, CloudRain, CloudSun, Palette, ChevronDown } from 'lucide-react';
 
 interface ResultsPanelProps {
@@ -42,7 +43,10 @@ export const ResultsPanel: React.FC<ResultsPanelProps> = ({
   onClose,
   onUsageFilterChange,
 }) => {
-  const { addTileCombination } = useSelections();
+  const { addTileCombination, siteLocation } = useSelections();
+  const { selectedLocation } = useZoneMap();
+  // Country of the searched place; a manual zone has none, then the site of the current selection counts.
+  const siteCountry = selectedLocation?.countryCode || siteLocation?.countryCode || null;
   const [activeTab, setActiveTab] = useState<'plants' | 'stones'>('plants');
   const [plantImagesMap, setPlantImagesMap] = useState<Map<number, string[]>>(new Map());
 
@@ -629,7 +633,7 @@ export const ResultsPanel: React.FC<ResultsPanelProps> = ({
                     </div>
                     <div className="grid grid-cols-1 gap-4">
                       {filteredPlants.map((plant) => (
-                        <PlantCard key={plant.id} plant={plant} images={plantImagesMap.get(plant.id) || (plant.image_url ? [plant.image_url] : [])} />
+                        <PlantCard key={plant.id} plant={plant} siteCountry={siteCountry} images={plantImagesMap.get(plant.id) || (plant.image_url ? [plant.image_url] : [])} />
                       ))}
                     </div>
                   </>

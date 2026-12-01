@@ -2,6 +2,8 @@ import jsPDF from 'jspdf';
 import { UserSelection, supabase } from './supabase';
 
 import { withBrandFonts } from './pdfFonts';
+import { isInvasiveIn } from './invasive';
+import { drawInvasiveKey, drawInvasiveMark } from './invasivePdf';
 const loadPlantImages = async (plantId: number, imageCount: number): Promise<string[]> => {
   try {
     const { data, error } = await supabase
@@ -201,8 +203,11 @@ export const generateMoodboardPDF = async (
   selections: UserSelection[],
   projectName?: string,
   language: 'de' | 'en' = 'de',
-  imageCount: 2 | 3 = 2
+  imageCount: 2 | 3 = 2,
+  /** Country of the project site: plants on its invasive list get a warning mark. */
+  siteCountry?: string | null,
 ): Promise<void> => {
+  const isInvasive = (p: NonNullable<UserSelection['plant']>) => !!siteCountry && isInvasiveIn(p, siteCountry);
   const flat = buildFlatList(selections, language);
   if (flat.length === 0) return;
 
@@ -272,6 +277,9 @@ export const generateMoodboardPDF = async (
   if (mark) doc.addImage(mark.data, 'PNG', right - markW, footerBaseline - markH + 0.6, markW, markH);
   doc.setFontSize(13);
   doc.text(`© ${new Date().getFullYear()}`, right - markW - (mark ? 2.5 : 0), footerBaseline, { align: 'right' });
+  if (siteCountry && flat.some(it => isInvasive(it.plant))) {
+    drawInvasiveKey(doc, margin, footerBaseline, siteCountry, language, 13);
+  }
 
   let rowStartY = margin + headerH;
 
@@ -309,8 +317,11 @@ export const generateMoodboardPDF = async (
     doc.setFontSize(10);
     doc.setFont('helvetica', 'lightitalic');
     doc.setTextColor(70, 70, 70);
-    const botanicLine = doc.splitTextToSize(botanicName, imgW)[0] as string || '';
+    const invasive = isInvasive(plant);
+    const markSize = 3.6;
+    const botanicLine = doc.splitTextToSize(botanicName, invasive ? imgW - markSize - 2 : imgW)[0] as string || '';
     doc.text(botanicLine, x, textTop + 5 + 5);
+    if (invasive) drawInvasiveMark(doc, x + doc.getTextWidth(botanicLine) + 1.5, textTop + 5 + 5 - markSize * 0.85, markSize);
 
     const imageTop = textTop + nameH;
 

@@ -18,6 +18,9 @@ import {
 import type { ExcludedPlant, PlanSpecies, PlantingLayout, PlantRole, PotSize } from '../lib/plantingPlan';
 import { PlanView } from '../components/PlantingPlan/PlanView';
 import { exportPlantingPlanPdf } from '../lib/plantingPlan/pdf';
+import { useSelections } from '../contexts/SelectionsContext';
+import { invasiveLabel, isInvasiveIn } from '../lib/invasive';
+import { InvasiveBadge } from '../components/Invasive/InvasiveBadge';
 
 const STORAGE_KEY = 'planting-plan-state';
 const ROLES: PlantRole[] = ['Structural', 'Companion', 'Ground Cover', 'Free Floaters'];
@@ -30,6 +33,8 @@ interface StoredState {
   seed: number;
   /** Project the plants were imported from (shown in the PDF header). */
   projectName?: string | null;
+  /** Country of the imported project's site (invasive warnings). */
+  projectCountry?: string | null;
 }
 
 /** Router state when opened from the selections page. */
@@ -58,6 +63,11 @@ export const PlantingPlanPage: React.FC = () => {
   const [excluded, setExcluded] = useState<ExcludedPlant[]>(stored?.excluded ?? []);
   const [seed, setSeed] = useState(stored?.seed ?? 1);
   const [projectName, setProjectName] = useState<string | null>(stored?.projectName ?? null);
+  const [projectCountry, setProjectCountry] = useState<string | null>(stored?.projectCountry ?? null);
+  const { siteLocation } = useSelections();
+  // Invasive warnings follow the imported project's site, otherwise the site of the current selection.
+  const siteCountry = projectCountry ?? siteLocation?.countryCode ?? null;
+  const invasive = (s: PlanSpecies) => !!siteCountry && isInvasiveIn({ invasive_countries: s.invasiveCountries }, siteCountry);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [showMature, setShowMature] = useState(true);
@@ -73,11 +83,11 @@ export const PlantingPlanPage: React.FC = () => {
 
   useEffect(() => {
     try {
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ areaM2: areaM2 || DEFAULT_AREA, species, excluded, seed, projectName }));
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ areaM2: areaM2 || DEFAULT_AREA, species, excluded, seed, projectName, projectCountry }));
     } catch {
       // ignore quota errors
     }
-  }, [areaM2, species, excluded, seed, projectName]);
+  }, [areaM2, species, excluded, seed, projectName, projectCountry]);
 
   // ── Import from a project ─────────────────────────────────────────────
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
@@ -117,10 +127,13 @@ export const PlantingPlanPage: React.FC = () => {
         .map(r => (r as unknown as { plant: Record<string, unknown> | null }).plant)
         .filter((p): p is Record<string, unknown> => !!p);
       const result = buildSpecies(rows);
-      const { data: project } = await supabase.from('projects').select('name').eq('id', pid).maybeSingle();
+      const { data: project } = await supabase.from('projects').select('*').eq('id', pid).maybeSingle();
       const zoneName = zid ? (await supabase.from('project_zones').select('name').eq('id', zid).maybeSingle()).data?.name : null;
       const name = [project?.name, zoneName].filter(Boolean).join(' – ') || null;
-      if (replace || !projectName) setProjectName(name);
+      if (replace || !projectName) {
+        setProjectName(name);
+        setProjectCountry((project?.location_country as string | null | undefined)?.toUpperCase() ?? null);
+      }
       if (replace) {
         setSpecies(result.species);
         setExcluded(result.excluded);
@@ -236,6 +249,7 @@ export const PlantingPlanPage: React.FC = () => {
 
   const clearAll = () => {
     setProjectName(null);
+    setProjectCountry(null);
     setSpecies([]);
     setExcluded([]);
     setHighlight(null);
@@ -387,6 +401,9 @@ export const PlantingPlanPage: React.FC = () => {
                               {showNumbers ? i + 1 : ''}
                             </span>
                             <span className="italic text-gray-800 leading-tight">{s.botanicalName}</span>
+                            {invasive(s) && siteCountry && (
+                              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-red-600" aria-label={invasiveLabel(siteCountry)} />
+                            )}
                           </button>
                         </td>
                         <td className="px-1 py-1.5">
@@ -448,12 +465,18 @@ export const PlantingPlanPage: React.FC = () => {
                 </table>
               </div>
             )}
-            {(estimatedCount > 0 || fallbackColors > 0 || excluded.length > 0) && (
+            {(estimatedCount > 0 || fallbackColors > 0 || excluded.length > 0 || (!!siteCountry && species.some(invasive))) && (
               <div className="space-y-1.5 border-t border-gray-100 px-4 py-3 text-xs text-gray-600">
                 {estimatedCount > 0 && (
                   <p className="flex gap-1.5">
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-500" />
                     {estimatedCount} plant{estimatedCount === 1 ? '' : 's'} without “Plants per m²” in the catalog: using an estimate from role and size (highlighted).
+                  </p>
+                )}
+                {siteCountry && species.some(invasive) && (
+                  <p className="flex gap-1.5 text-red-700">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    {invasiveLabel(siteCountry)}: {species.filter(invasive).map(s => s.botanicalName).join(', ')}.
                   </p>
                 )}
                 {fallbackColors > 0 && (
@@ -494,6 +517,7 @@ export const PlantingPlanPage: React.FC = () => {
                 try {
                   await exportPlantingPlanPdf({
                     projectName,
+                    siteCountry,
                     areaM2,
                     species: shownPlan.species,
                     colors: shownPlan.colors,
@@ -591,6 +615,7 @@ export const PlantingPlanPage: React.FC = () => {
                                 {showNumbers ? i + 1 : <span className="h-1.5 w-1.5 rounded-full bg-gray-900" />}
                               </span>
                               <span className="italic text-gray-800 truncate">{s.botanicalName}</span>
+                              {invasive(s) && siteCountry && <InvasiveBadge compact country={siteCountry} className="shrink-0" />}
                               <span className="ml-auto shrink-0 text-gray-500">
                                 {counts[i]} × {s.potSize}
                                 {role !== 'Free Floaters' && ` · Ø ${Math.round(matureDiameter(s))} cm`}

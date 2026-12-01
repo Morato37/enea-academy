@@ -3,15 +3,19 @@ import { Plant } from '../../lib/supabase';
 import { useSelections } from '../../contexts/SelectionsContext';
 import { Check, Plus, ChevronLeft, ChevronRight, Ruler } from 'lucide-react';
 import { ColorTimeline } from '../ColorTimeline';
+import { isInvasiveIn } from '../../lib/invasive';
+import { InvasiveBadge } from '../Invasive/InvasiveBadge';
 
 interface PlantCardProps {
   plant: Plant;
   images?: string[];
+  /** Country of the site (ISO code); plants on that country's invasive list get a warning badge. */
+  siteCountry?: string | null;
 }
 
 const DEFAULT_IMAGE = 'https://images.pexels.com/photos/1072179/pexels-photo-1072179.jpeg?auto=compress&cs=tinysrgb&w=600';
 
-export const PlantCard: React.FC<PlantCardProps> = ({ plant, images = [] }) => {
+export const PlantCard: React.FC<PlantCardProps> = ({ plant, images = [], siteCountry }) => {
   const { isPlantSelected, addPlantSelection, removeSelection, selections } = useSelections();
   const selected = isPlantSelected(plant.id);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -166,6 +170,7 @@ export const PlantCard: React.FC<PlantCardProps> = ({ plant, images = [] }) => {
             )}
           </div>
           <div className="flex items-center gap-2 flex-wrap">
+            {siteCountry && isInvasiveIn(plant, siteCountry) && <InvasiveBadge country={siteCountry} />}
             {plant.layer && (
               <span
                 className="inline-block px-2 py-1 rounded text-xs font-medium border"

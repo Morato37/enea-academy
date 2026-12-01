@@ -6,7 +6,7 @@ import {
   CreditCard as Edit2, RefreshCw, Image, Calendar,
   MapPin, X, Check, ChevronDown, ChevronRight,
   GripVertical, Layers, Share2, Users, Eye, Lock, Calculator,
-  TreePine, Link, LayoutGrid, Grid3x3 } from 'lucide-react';
+  TreePine, Link, LayoutGrid, Grid3x3, AlertTriangle } from 'lucide-react';
 import { generatePDF } from '../lib/pdfExport';
 import { generateMoodboardPDF } from '../lib/moodboardExport';
 import { generateBloomingCalendarPDF } from '../lib/bloomingCalendarExport';
@@ -19,6 +19,9 @@ import { UserSelection, ProjectZone } from '../lib/supabase';
 import { buildHandover, countTreeSelections, TREE_BENEFITS_PATH } from '../lib/treeBenefits/handover';
 import { useAuth } from '../contexts/AuthContext';
 import type { PlantingPlanHandover } from './PlantingPlanPage';
+import { invasiveLabel, isInvasiveIn } from '../lib/invasive';
+import { InvasiveBadge } from '../components/Invasive/InvasiveBadge';
+import { SiteLocationPicker } from '../components/Selections/SiteLocationPicker';
 import {
   groupSelectionsByCategory,
   loadZoneAreas, saveZoneAreas, setZoneAreaForCategory,
@@ -91,6 +94,8 @@ const SelectionCard: React.FC<SelectionCardProps> = ({
 }) => {
   const [showZoneMenu, setShowZoneMenu] = useState(false);
   const [showPruningFormMenu, setShowPruningFormMenu] = useState(false);
+  const { siteLocation } = useSelections();
+  const siteCountry = siteLocation?.countryCode ?? null;
   const [qtyInput, setQtyInput] = useState(String(selection.quantity));
 
   useEffect(() => {
@@ -138,6 +143,7 @@ const SelectionCard: React.FC<SelectionCardProps> = ({
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2 flex-wrap min-w-0">
               <span className="font-medium text-gray-900 text-sm break-words">{title}</span>
+              {siteCountry && isInvasiveIn(selection.plant, siteCountry) && <InvasiveBadge compact country={siteCountry} />}
               {currentZone && (
                 <ZoneBadge
                   color={zoneColorMap.get(currentZone.id) || '#2563eb'}
@@ -688,8 +694,16 @@ export const SelectionsPage: React.FC = () => {
     createProject, updateProject, deleteProject, setCurrentProject, reorderZones,
     saveCurrentSelectionsToProject, loadProjectSelections, refreshSelections,
     createZone, updateZone, deleteZone, moveSelectionToZone, duplicateSelectionToZone,
+    siteLocation, setSiteLocation,
   } = useSelections();
   const { isAdmin } = useAuth();
+  const invasiveSelected = useMemo(() => {
+    const country = siteLocation?.countryCode;
+    if (!country) return [];
+    return [...new Set(selections
+      .filter(s => s.plant && isInvasiveIn(s.plant, country))
+      .map(s => s.plant!.botanical_name || s.plant!.common_name_en || ''))];
+  }, [selections, siteLocation]);
 
   const [generatingPDF, setGeneratingPDF] = useState(false);
   const [generatingMoodboard, setGeneratingMoodboard] = useState(false);
@@ -814,16 +828,16 @@ export const SelectionsPage: React.FC = () => {
         const pdfSelections = zoneId
           ? selections.filter(s => s.zone_id === zoneId && !s.parent_selection_id)
           : selections;
-        await generatePDF(pdfSelections, language);
+        await generatePDF(pdfSelections, language, siteLocation?.countryCode);
       } else if (type === 'moodboard') {
         setZoneGen?.('plantboard'); setGeneratingMoodboard(true);
-        await generateMoodboardPDF(exportSelections, projectName, language, moodboardImageCount);
+        await generateMoodboardPDF(exportSelections, projectName, language, moodboardImageCount, siteLocation?.countryCode);
       } else if (type === 'calendar') {
         setZoneGen?.('calendar'); setGeneratingCalendar(true);
-        await generateBloomingCalendarPDF(exportSelections, projectName, language);
+        await generateBloomingCalendarPDF(exportSelections, projectName, language, siteLocation?.countryCode);
       } else if (type === 'plantselection') {
         setZoneGen?.('plantselection'); setGeneratingPlantSelection(true);
-        await generatePlantSelectionPDF(exportSelections, projectName, language);
+        await generatePlantSelectionPDF(exportSelections, projectName, language, siteLocation?.countryCode);
       }
     } catch (error) {
       console.error('Error generating export:', error);
@@ -1194,9 +1208,25 @@ export const SelectionsPage: React.FC = () => {
                       || 'another user'}
                   </p>
                 )}
+                <SiteLocationPicker
+                  location={siteLocation}
+                  onChange={loc => { void setSiteLocation(loc); }}
+                  readOnly={currentProjectPermission === 'view'}
+                />
                 <p className="text-gray-400 text-xs mt-1">
                   {plantSelections.length} plants · {tileCombinations.length} tile combinations · {regularStoneSelections.length} stones
                 </p>
+                {invasiveSelected.length > 0 && siteLocation && (
+                  <div className="mt-3 flex max-w-2xl gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <p>
+                      <span className="font-semibold">{invasiveLabel(siteLocation.countryCode)}:</span>{' '}
+                      {invasiveSelected.length === 1 ? '1 plant' : `${invasiveSelected.length} plants`} in this selection{' '}
+                      {invasiveSelected.length === 1 ? 'is' : 'are'} on the invasive list for this site:{' '}
+                      <span className="italic">{invasiveSelected.join(', ')}</span>
+                    </p>
+                  </div>
+                )}
               </div>
 
               {!hasNoSelections && (

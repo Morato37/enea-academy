@@ -2,6 +2,8 @@ import jsPDF from 'jspdf';
 import { UserSelection } from './supabase';
 
 import { withBrandFonts } from './pdfFonts';
+import { isInvasiveIn } from './invasive';
+import { drawInvasiveKey } from './invasivePdf';
 const MONTHS = [
   { key: 'jan', label: 'Jan' },
   { key: 'feb', label: 'Feb' },
@@ -95,7 +97,12 @@ const hexToRgb = (hex: string): { r: number; g: number; b: number } | null => {
     : null;
 };
 
-export const generatePDF = async (selections: UserSelection[], language: 'de' | 'en' = 'de'): Promise<void> => {
+export const generatePDF = async (
+  selections: UserSelection[],
+  language: 'de' | 'en' = 'de',
+  /** Country of the project site: plants on its invasive list get a warning after the name. */
+  siteCountry?: string | null,
+): Promise<void> => {
   const doc = new jsPDF();
   await withBrandFonts(doc);
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -188,6 +195,10 @@ export const generatePDF = async (selections: UserSelection[], language: 'de' | 
       doc.setFont('', 'bold');
       doc.setTextColor(COLORS.darkGray.r, COLORS.darkGray.g, COLORS.darkGray.b);
       doc.text(plant.botanical_name || '', 25, yPosition);
+      if (siteCountry && isInvasiveIn(plant, siteCountry)) {
+        drawInvasiveKey(doc, 25 + doc.getTextWidth(plant.botanical_name || '') + 3, yPosition, siteCountry, language, 9);
+        doc.setTextColor(COLORS.darkGray.r, COLORS.darkGray.g, COLORS.darkGray.b);
+      }
       yPosition += 5;
 
       const commonName = language === 'de'
