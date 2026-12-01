@@ -532,8 +532,8 @@ export const PlantDetailPage: React.FC = () => {
               </div>
             )}
 
-            {/* Planting density - used by the planting plan (perennials, grasses, ferns) */}
-            {(plant.category_perennial || plant.category_grass || plant.category_fern || plant.usage_grasses || plant.usage_ferns) && (
+            {/* Planting density - all plants except trees; the planting plan uses it for perennials, grasses, ferns */}
+            {!plant.category_tree && (
               <div>
                 <h2 className="text-lg font-semibold text-gray-900 mb-4">Plants per m²</h2>
                 <div className="max-w-md">
@@ -550,8 +550,9 @@ export const PlantDetailPage: React.FC = () => {
                     placeholder="e.g., 7"
                   />
                   <p className="mt-1 text-sm text-gray-500">
-                    Usual planting density. The planting plan uses it for quantities and the mature spread
-                    (e.g. 1 for Stipa gigantea, 7 for a medium perennial, 10–12 for ground covers).
+                    Usual planting density per m² of planted area. The planting plan uses it for quantities and the
+                    mature spread (e.g. 1 for Stipa gigantea, 7 for a medium perennial, 10–12 for ground covers,
+                    1–3 for shrubs).
                   </p>
                 </div>
               </div>
