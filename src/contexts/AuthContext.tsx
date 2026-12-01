@@ -3,6 +3,9 @@ import { User, AuthError } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import { PasswordChangeModal } from '../components/Auth/PasswordChangeModal';
 
+/** Minimum time between two "last access" updates from the same browser. */
+const LAST_ACCESS_THROTTLE_MS = 15 * 60 * 1000;
+
 interface AuthContextType {
   user: User | null;
   loading: boolean;
@@ -64,6 +67,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  /**
+   * Records that the person is using the platform (user_profiles.last_login, shown as "Last access").
+   * Sessions stay valid for weeks, so a fresh sign-in is rare: the date is set whenever the app is opened
+   * with a session or the tab comes back to the foreground, at most every 15 minutes per browser.
+   */
+  const touchLastAccess = (userId: string) => {
+    const key = `last-access-touch:${userId}`;
+    try {
+      const previous = Number(localStorage.getItem(key) || 0);
+      if (Date.now() - previous < LAST_ACCESS_THROTTLE_MS) return;
+      localStorage.setItem(key, String(Date.now()));
+    } catch {
+      // storage unavailable: update anyway
+    }
+    void supabase
+      .from('user_profiles')
+      .update({ last_login: new Date().toISOString() })
+      .eq('id', userId)
+      .then(({ error }) => { if (error) console.error('Error updating last access:', error); });
+  };
+
   // Id of the user currently in state. Supabase reports the session again when the tab comes back
   // to the foreground (SIGNED_IN / TOKEN_REFRESHED) with a new user object for the same person.
   // Replacing `user` then would make every page that depends on it reload its data.
@@ -81,6 +105,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (sessionUser) {
       syncUserProfileName(sessionUser);
       checkUserProfile(sessionUser.id);
+      touchLastAccess(sessionUser.id);
     } else {
       setIsAdmin(false);
       setMustChangePassword(false);
@@ -95,20 +120,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      const changed = applySessionUser(session?.user ?? null, event === 'USER_UPDATED');
-      // Only a real sign-in counts as login, not the session check when the tab is focused again.
-      if (changed && session?.user && event === 'SIGNED_IN') {
-        const loginTime = session.user.last_sign_in_at ?? new Date().toISOString();
-        (async () => {
-          await supabase
-            .from('user_profiles')
-            .update({ last_login: loginTime })
-            .eq('id', session.user.id);
-        })();
-      }
+      applySessionUser(session?.user ?? null, event === 'USER_UPDATED');
     });
 
-    return () => subscription.unsubscribe();
+    // Coming back to the tab counts as access too (throttled in touchLastAccess).
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && currentUserId.current) touchLastAccess(currentUserId.current);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      subscription.unsubscribe();
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, []);
 
   const signInWithAzure = async () => {

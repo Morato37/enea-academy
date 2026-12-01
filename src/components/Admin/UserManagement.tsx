@@ -460,7 +460,7 @@ export const UserManagement: React.FC = () => {
                   Status
                 </th>
                 <th className="px-6 py-4 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">
-                  Last Login
+                  Last Access
                 </th>
                 <th className="px-6 py-4 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">
                   Created
