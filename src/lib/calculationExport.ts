@@ -7,7 +7,7 @@ import {
   PlantCategoryKey,
   ZoneAreaMap,
 } from './plantCategories';
-import { pruningFormExportText } from './pruningFormPdf';
+import { fitSketch, getPruningSketchForPdf, PdfSketch, pruningFormExportText } from './pruningFormPdf';
 
 
 import { withBrandFonts } from './pdfFonts';
@@ -24,10 +24,16 @@ interface ZoneCalcData {
       commonName: string;
       quantity: number;
       detailLabel: string;
+      /** Sketch of the tree's pruning form (shown instead of its name). */
+      pruningSketch: PdfSketch | null;
     }[];
   }[];
   totalAreaM2: number;
 }
+
+/** Size of the pruning form sketch in a plant row (mm). */
+const SKETCH_W = 16;
+const SKETCH_H = 18;
 
 const PERENNIAL_SIZE_MAP: Record<string, { de: string; en: string }> = {
   short:  { de: 'Klein (5–40 cm)',   en: 'Small (5–40 cm)' },
@@ -44,13 +50,14 @@ const formatSize = (
   return entry ? (language === 'de' ? entry.de : entry.en) : plant.perennial_size;
 };
 
-const formatPlantDetails = (selection: UserSelection, language: 'de' | 'en'): string => {
+const formatPlantDetails = (selection: UserSelection, language: 'de' | 'en', hasPruningSketch = false): string => {
   const details: string[] = [];
   const sizeLabel = formatSize(selection.plant, language);
   if (sizeLabel) details.push(sizeLabel);
 
   if (selection.plant?.category_tree) {
-    if (selection.pruning_form) {
+    // The pruning form is shown as its sketch; the name only when the sketch cannot be loaded.
+    if (selection.pruning_form && !hasPruningSketch) {
       const pruningForm = pruningFormExportText(selection.pruning_form, 'en');
       if (pruningForm) details.push(`Pruning form: ${pruningForm}`);
     }
@@ -84,22 +91,30 @@ export const generateCalculationPDF = async (
 ): Promise<void> => {
   const isDe = language === 'de';
 
+  const buildPlantRow = async (sel: UserSelection) => {
+    const pruningSketch = sel.plant?.category_tree && sel.pruning_form
+      ? await getPruningSketchForPdf(sel.plant.botanical_name || '', sel.pruning_form)
+      : null;
+    return {
+      botanicalName: sel.plant?.botanical_name || '',
+      commonName: isDe
+        ? (sel.plant?.common_name_de || sel.plant?.common_name_en || '')
+        : (sel.plant?.common_name_en || sel.plant?.common_name_de || ''),
+      quantity: sel.quantity,
+      detailLabel: formatPlantDetails(sel, language, !!pruningSketch),
+      pruningSketch,
+    };
+  };
+
   // Build per-zone data
   const zoneData: ZoneCalcData[] = [];
 
   for (const zone of zones) {
     const zoneSels = selections.filter(s => s.zone_id === zone.id && !s.parent_selection_id && s.plant_id);
     const groups = groupSelectionsByCategory(zoneSels, language);
-    const groupData = groups.map(g => {
+    const groupData = await Promise.all(groups.map(async g => {
       const areaM2 = areas[zone.id]?.[g.categoryKey];
-      const plants = g.selections.map(sel => ({
-        botanicalName: sel.plant?.botanical_name || '',
-        commonName: isDe
-          ? (sel.plant?.common_name_de || sel.plant?.common_name_en || '')
-          : (sel.plant?.common_name_en || sel.plant?.common_name_de || ''),
-        quantity: sel.quantity,
-        detailLabel: formatPlantDetails(sel, language),
-      }));
+      const plants = await Promise.all(g.selections.map(buildPlantRow));
       return {
         categoryKey: g.categoryKey,
         categoryLabel: g.categoryLabel,
@@ -107,7 +122,7 @@ export const generateCalculationPDF = async (
         areaM2,
         plants,
       };
-    });
+    }));
     const totalAreaM2 = groupData.reduce((sum, g) => sum + (g.areaM2 || 0), 0);
     zoneData.push({ zone, zoneName: zone.name, groups: groupData, totalAreaM2 });
   }
@@ -116,16 +131,9 @@ export const generateCalculationPDF = async (
   const unassignedSels = selections.filter(s => !s.zone_id && !s.parent_selection_id && s.plant_id);
   if (unassignedSels.length > 0) {
     const groups = groupSelectionsByCategory(unassignedSels, language);
-    const groupData = groups.map(g => {
+    const groupData = await Promise.all(groups.map(async g => {
       const areaM2 = areas['unassigned']?.[g.categoryKey];
-      const plants = g.selections.map(sel => ({
-        botanicalName: sel.plant?.botanical_name || '',
-        commonName: isDe
-          ? (sel.plant?.common_name_de || sel.plant?.common_name_en || '')
-          : (sel.plant?.common_name_en || sel.plant?.common_name_de || ''),
-        quantity: sel.quantity,
-        detailLabel: formatPlantDetails(sel, language),
-      }));
+      const plants = await Promise.all(g.selections.map(buildPlantRow));
       return {
         categoryKey: g.categoryKey,
         categoryLabel: g.categoryLabel,
@@ -133,7 +141,7 @@ export const generateCalculationPDF = async (
         areaM2,
         plants,
       };
-    });
+    }));
     const totalAreaM2 = groupData.reduce((sum, g) => sum + (g.areaM2 || 0), 0);
     zoneData.push({
       zone: null,
@@ -225,6 +233,7 @@ export const generateCalculationPDF = async (
     const colName = margin;
     const colBotanical = margin + 50;
     const colQty = margin + contentW - 10;
+    const colSketch = colQty - 12 - SKETCH_W;
 
     for (const group of zd.groups) {
       ensureSpace(10);
@@ -254,21 +263,27 @@ export const generateCalculationPDF = async (
       doc.setTextColor(60, 60, 60);
 
       for (const plant of group.plants) {
-        ensureSpace(plant.detailLabel ? 8 : 5);
+        const rowH = plant.pruningSketch ? SKETCH_H + 2 : plant.detailLabel ? 7.5 : 4.5;
+        ensureSpace(rowH + 0.5);
+        if (plant.pruningSketch) {
+          // Pruning form sketch to the left of the quantity, top aligned with the row text
+          const fit = fitSketch(plant.pruningSketch, SKETCH_W, SKETCH_H);
+          doc.addImage(plant.pruningSketch.dataUrl, 'PNG', colSketch + fit.dx, y - 3 + fit.dy, fit.w, fit.h);
+        }
         doc.text(doc.splitTextToSize(plant.commonName, 48)[0] || '', colName, y);
         doc.setTextColor(110, 110, 110);
         doc.text(doc.splitTextToSize(plant.botanicalName, 60)[0] || '', colBotanical, y);
         if (plant.detailLabel) {
           doc.setFontSize(7);
           doc.setTextColor(130, 130, 130);
-          doc.text(doc.splitTextToSize(plant.detailLabel, 100)[0], colBotanical, y + 3.2);
+          doc.text(doc.splitTextToSize(plant.detailLabel, colSketch - colBotanical - 3)[0], colBotanical, y + 3.2);
           doc.setFontSize(8);
         }
         if (group.categoryKey !== 'perennial') {
           doc.setTextColor(60, 60, 60);
           doc.text(String(plant.quantity), colQty, y, { align: 'right' });
         }
-        y += plant.detailLabel ? 7.5 : 4.5;
+        y += rowH;
       }
 
       // Category subtotal
