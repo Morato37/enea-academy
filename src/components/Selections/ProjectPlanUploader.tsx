@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback, forwardRef, useImperativeHandle } from 'react';
 import {
   Upload, FileText, X, Loader2, Trash2,
-  MapPin, Eye, EyeOff, Download, AlertCircle, Maximize2,
+  MapPin, Eye, EyeOff, Download, AlertCircle, Maximize2, Wand2,
 } from 'lucide-react';
 import html2canvas from 'html2canvas';
 import { supabase } from '../../lib/supabase';
@@ -11,6 +11,7 @@ import type { PDFDocumentLoadingTask, PDFPageProxy } from 'pdfjs-dist/types/src/
 
 // Use the bundled worker via Vite's ?url import for correct resolution in dev + build
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { VisualPlanModal } from './VisualPlanModal';
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 interface ProjectPlanUploaderProps {
@@ -581,6 +582,7 @@ export const ProjectPlanUploader = forwardRef<ProjectPlanUploaderHandle, Project
   const [selectedZoneId, setSelectedZoneId] = useState<string>('');
   const [showOverlays, setShowOverlays] = useState(true);
   const [showFullscreen, setShowFullscreen] = useState(false);
+  const [showVisualPlan, setShowVisualPlan] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const planInnerRef = useRef<HTMLDivElement>(null);
@@ -974,6 +976,14 @@ export const ProjectPlanUploader = forwardRef<ProjectPlanUploaderHandle, Project
               <Maximize2 className="w-3.5 h-3.5" />
               Open in popup
             </button>
+            <button
+              onClick={() => setShowVisualPlan(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs rounded-lg transition-colors"
+              title="Erstellt aus den CAD-Layern des PDFs einen texturierten Lageplan"
+            >
+              <Wand2 className="w-3.5 h-3.5" />
+              Visuellen Plan erstellen
+            </button>
             {!readOnly && (
               <button
                 onClick={() => handleDeletePlan(activePlan)}
@@ -1005,6 +1015,15 @@ export const ProjectPlanUploader = forwardRef<ProjectPlanUploaderHandle, Project
         <div className="p-8 flex items-center justify-center">
           <Loader2 className="w-6 h-6 text-cyan-600 animate-spin" />
         </div>
+      )}
+
+      {/* ── Visual plan (textured site plan from CAD layers) ──────────────── */}
+      {showVisualPlan && activePlan && pdfUrl && (
+        <VisualPlanModal
+          pdfUrl={pdfUrl}
+          planName={activePlan.display_name}
+          onClose={() => setShowVisualPlan(false)}
+        />
       )}
 
       {/* ── Fullscreen popup modal ─────────────────────────────────────────── */}

@@ -1,0 +1,366 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  X, Loader2, Download, RotateCw, RefreshCw, Wand2, AlertCircle, Layers, RotateCcw,
+} from 'lucide-react';
+import * as pdfjsLib from 'pdfjs-dist';
+import type { PDFDocumentProxy } from 'pdfjs-dist/types/src/display/api';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { PlanLayer, Rotation, generateVisualPlan, surveyLayers } from '../../lib/visualPlan/generate';
+import {
+  LayerAssignment, LayerMode, MATERIALS, MaterialKey, defaultAssignment, loadOverrides, saveOverrides,
+} from '../../lib/visualPlan/materials';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+
+interface VisualPlanModalProps {
+  pdfUrl: string;
+  planName: string;
+  onClose: () => void;
+}
+
+const QUALITY: { key: string; label: string; scale: number }[] = [
+  { key: 'preview', label: 'Vorschau', scale: 0.35 },
+  { key: 'standard', label: 'Standard', scale: 0.6 },
+  { key: 'high', label: 'Hoch (Druck)', scale: 1.0 },
+];
+
+const MODE_LABELS: Record<LayerMode, string> = {
+  hatch: 'Schraffur',
+  outline: 'Umriss füllen',
+  small: 'Kleine Umrisse',
+  fill: 'Wie gezeichnet',
+};
+
+type Phase = 'loading' | 'survey' | 'generating' | 'done' | 'error';
+
+export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planName, onClose }) => {
+  const [phase, setPhase] = useState<Phase>('loading');
+  const [progress, setProgress] = useState<{ message: string; fraction: number }>({ message: 'PDF laden…', fraction: 0 });
+  const [error, setError] = useState('');
+  const [layers, setLayers] = useState<PlanLayer[]>([]);
+  const [overrides, setOverrides] = useState<Record<string, LayerAssignment>>(() => loadOverrides());
+  const [rotation, setRotation] = useState<Rotation>(270);
+  const [quality, setQuality] = useState('standard');
+  const [imageUrl, setImageUrl] = useState('');
+  const [dirty, setDirty] = useState(false);
+  const [showMapping, setShowMapping] = useState(false);
+
+  const docRef = useRef<PDFDocumentProxy | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const runRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  const busy = phase === 'loading' || phase === 'survey' || phase === 'generating';
+
+  const generate = useCallback(async (planLayers: PlanLayer[], rot: Rotation, qualityKey: string) => {
+    const doc = docRef.current;
+    if (!doc) return;
+    const run = ++runRef.current;
+    setPhase('generating');
+    setError('');
+    try {
+      const scale = QUALITY.find(q => q.key === qualityKey)?.scale ?? 0.6;
+      const canvas = await generateVisualPlan(doc, planLayers, {
+        scale,
+        rotation: rot,
+        onProgress: (message, fraction) => {
+          if (mountedRef.current && run === runRef.current) setProgress({ message, fraction });
+        },
+      });
+      if (!mountedRef.current || run !== runRef.current) return;
+      canvasRef.current = canvas;
+      setImageUrl(canvas.toDataURL('image/jpeg', 0.92));
+      setDirty(false);
+      setPhase('done');
+    } catch (e: unknown) {
+      if (!mountedRef.current || run !== runRef.current) return;
+      console.error('Visual plan generation failed:', e);
+      setError(e instanceof Error ? e.message : 'Der visuelle Plan konnte nicht erstellt werden.');
+      setPhase('error');
+    }
+  }, []);
+
+  // Load PDF, read its layers and create a first image.
+  useEffect(() => {
+    mountedRef.current = true;
+    let cancelled = false;
+    const loadingTask = pdfjsLib.getDocument({ url: pdfUrl });
+    (async () => {
+      try {
+        const doc = await loadingTask.promise;
+        if (cancelled) return;
+        docRef.current = doc;
+        setPhase('survey');
+        const found = await surveyLayers(doc, loadOverrides(), (message, fraction) => {
+          if (!cancelled) setProgress({ message, fraction });
+        });
+        if (cancelled) return;
+        if (found.length === 0) {
+          setError('Dieses PDF enthält keine Layer. Bitte den Plan in AutoCAD mit Layer-Informationen als PDF plotten.');
+          setPhase('error');
+          return;
+        }
+        setLayers(found);
+        await generate(found, 270, 'standard');
+      } catch (e: unknown) {
+        if (cancelled) return;
+        console.error('Visual plan: PDF could not be read', e);
+        setError('Das PDF konnte nicht gelesen werden.');
+        setPhase('error');
+      }
+    })();
+    return () => {
+      cancelled = true;
+      mountedRef.current = false;
+      loadingTask.destroy();
+      docRef.current = null;
+    };
+  }, [pdfUrl, generate]);
+
+  // Close with Escape
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const updateAssignment = (layer: PlanLayer, patch: Partial<LayerAssignment>) => {
+    const next: LayerAssignment = { ...layer.assignment, ...patch };
+    if (patch.material && patch.material !== 'ignore' && !patch.mode) {
+      // Pick a sensible mode for the new material unless one was chosen.
+      const def = defaultAssignment(layer.name);
+      next.mode = def.material === patch.material
+        ? def.mode
+        : MATERIALS.find(m => m.key === patch.material)?.defaultMode ?? next.mode;
+    }
+    const nextOverrides = { ...overrides, [layer.shortName]: next };
+    setOverrides(nextOverrides);
+    saveOverrides(nextOverrides);
+    setLayers(prev => prev.map(l => (l.id === layer.id ? { ...l, assignment: next } : l)));
+    setDirty(true);
+  };
+
+  const resetMapping = () => {
+    setOverrides({});
+    saveOverrides({});
+    setLayers(prev => prev.map(l => ({ ...l, assignment: defaultAssignment(l.name) })));
+    setDirty(true);
+  };
+
+  const rotate = () => {
+    const next = ((rotation + 90) % 360) as Rotation;
+    setRotation(next);
+    if (busy) setDirty(true);
+    else generate(layers, next, quality);
+  };
+
+  const changeQuality = (q: string) => {
+    setQuality(q);
+    if (busy) setDirty(true);
+    else generate(layers, rotation, q);
+  };
+
+  const download = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    canvas.toBlob(blob => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${planName.replace(/[^a-zA-Z0-9._-]+/g, '_')}_visuell.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }, 'image/png');
+  };
+
+  const visibleLayers = layers
+    .filter(l => l.coverage > 0 && !l.isFrame)
+    .sort((a, b) => {
+      const ia = a.assignment.material === 'ignore' ? 1 : 0;
+      const ib = b.assignment.material === 'ignore' ? 1 : 0;
+      return ia - ib || a.shortName.localeCompare(b.shortName);
+    });
+
+  const usedMaterials = MATERIALS.filter(m =>
+    m.key === 'lawn' || layers.some(l => !l.isFrame && l.assignment.material === m.key),
+  );
+
+  return (
+    <div className="fixed inset-0 z-50 flex flex-col bg-gray-900/95">
+      {/* Header */}
+      <div className="flex items-center justify-between px-5 py-3 bg-white border-b border-gray-200 shrink-0 flex-wrap gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <Wand2 className="w-5 h-5 text-emerald-600 shrink-0" />
+          <h3 className="text-sm font-semibold text-gray-800 truncate">Visueller Plan – {planName}</h3>
+          <span className="text-[10px] uppercase tracking-wide bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded">Prototyp</span>
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          <select
+            value={quality}
+            onChange={e => changeQuality(e.target.value)}
+            disabled={busy}
+            className="text-xs px-2 py-1.5 border border-gray-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-emerald-400 disabled:opacity-50"
+            title="Auflösung"
+          >
+            {QUALITY.map(q => <option key={q.key} value={q.key}>{q.label}</option>)}
+          </select>
+          <button
+            onClick={rotate}
+            disabled={busy}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs rounded-lg transition-colors disabled:opacity-50"
+            title="Um 90° drehen"
+          >
+            <RotateCw className="w-3.5 h-3.5" />
+            Drehen
+          </button>
+          <button
+            onClick={() => setShowMapping(v => !v)}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg transition-colors ${
+              showMapping ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-gray-100 hover:bg-gray-200 text-gray-700'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5" />
+            Layer-Zuordnung
+          </button>
+          {dirty && (
+            <button
+              onClick={() => generate(layers, rotation, quality)}
+              disabled={busy}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs rounded-lg transition-colors disabled:opacity-50"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Neu erzeugen
+            </button>
+          )}
+          <button
+            onClick={download}
+            disabled={phase !== 'done'}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-cyan-600 hover:bg-cyan-700 text-white text-xs rounded-lg transition-colors disabled:opacity-50"
+          >
+            <Download className="w-3.5 h-3.5" />
+            PNG herunterladen
+          </button>
+          <button
+            onClick={onClose}
+            className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors"
+            title="Schliessen"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+      </div>
+
+      <div className="flex-1 flex min-h-0">
+        {/* Preview */}
+        <div className="flex-1 relative flex items-center justify-center p-4 min-w-0">
+          {imageUrl && (
+            <img
+              src={imageUrl}
+              alt={`Visueller Plan ${planName}`}
+              className={`max-w-full max-h-full object-contain rounded-lg shadow-2xl transition-opacity ${busy ? 'opacity-40' : ''}`}
+            />
+          )}
+          {busy && (
+            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+              <div className="bg-white rounded-xl shadow-xl px-6 py-5 w-80">
+                <div className="flex items-center gap-2 mb-3">
+                  <Loader2 className="w-4 h-4 text-emerald-600 animate-spin" />
+                  <p className="text-sm font-medium text-gray-800">
+                    {phase === 'generating' ? 'Visuellen Plan erstellen…' : 'Plan analysieren…'}
+                  </p>
+                </div>
+                <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-500 transition-all"
+                    style={{ width: `${Math.round(progress.fraction * 100)}%` }}
+                  />
+                </div>
+                <p className="text-xs text-gray-500 mt-2 truncate">{progress.message}</p>
+              </div>
+            </div>
+          )}
+          {phase === 'error' && (
+            <div className="bg-white rounded-xl shadow-xl px-6 py-5 max-w-md">
+              <div className="flex items-start gap-2">
+                <AlertCircle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
+                <p className="text-sm text-gray-700">{error}</p>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Side panel: legend + layer mapping */}
+        <aside className="w-80 shrink-0 bg-white border-l border-gray-200 overflow-y-auto hidden md:block">
+          <div className="p-4 border-b border-gray-100">
+            <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Texturen</h4>
+            <ul className="space-y-1.5">
+              {usedMaterials.map(m => (
+                <li key={m.key} className="flex items-center gap-2 text-xs text-gray-700">
+                  <span className="w-3.5 h-3.5 rounded border border-gray-300" style={{ backgroundColor: m.swatch }} />
+                  {m.label}
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {showMapping && (
+            <div className="p-4">
+              <div className="flex items-center justify-between mb-2">
+                <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wide">CAD-Layer → Textur</h4>
+                <button
+                  onClick={resetMapping}
+                  className="inline-flex items-center gap-1 text-[11px] text-gray-400 hover:text-gray-700"
+                  title="Eigene Zuordnungen verwerfen"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  Standard
+                </button>
+              </div>
+              <p className="text-[11px] text-gray-400 mb-3">
+                Änderungen werden in diesem Browser gespeichert und gelten für alle Pläne mit denselben Layernamen.
+              </p>
+              <ul className="space-y-2">
+                {visibleLayers.map(l => (
+                  <li key={l.id} className={`text-xs ${l.assignment.material === 'ignore' ? 'opacity-60' : ''}`}>
+                    <div className="font-medium text-gray-700 truncate" title={l.name}>{l.shortName}</div>
+                    <div className="flex gap-1 mt-1">
+                      <select
+                        value={l.assignment.material}
+                        onChange={e => updateAssignment(l, { material: e.target.value as MaterialKey | 'ignore' })}
+                        className="flex-1 min-w-0 text-[11px] px-1.5 py-1 border border-gray-200 rounded bg-white"
+                      >
+                        <option value="ignore">– ignorieren –</option>
+                        {MATERIALS.map(m => <option key={m.key} value={m.key}>{m.label}</option>)}
+                      </select>
+                      {l.assignment.material !== 'ignore' && l.assignment.material !== 'lines' && (
+                        <select
+                          value={l.assignment.mode}
+                          onChange={e => updateAssignment(l, { mode: e.target.value as LayerMode })}
+                          className="w-28 text-[11px] px-1.5 py-1 border border-gray-200 rounded bg-white"
+                          title="Wie aus der Zeichnung eine Fläche wird"
+                        >
+                          {(Object.keys(MODE_LABELS) as LayerMode[]).map(k => (
+                            <option key={k} value={k}>{MODE_LABELS[k]}</option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="p-4 text-[11px] text-gray-400 border-t border-gray-100">
+            Prototyp mit Platzhalter-Texturen. Eigene Texturen als
+            <code className="mx-1 text-gray-500">public/visual-plan/textures/&lt;name&gt;.jpg</code>
+            ablegen (z. B. <code className="text-gray-500">lawn.jpg</code>, <code className="text-gray-500">meadow.jpg</code>).
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+};
