@@ -12,6 +12,7 @@ Dateiname = Material, als `.jpg` oder `.png` (nahtlos kachelbar, ca. 384–512 p
 | `lawn.jpg`       | Rasen (Grundfläche)         | Livello 1 (Rasen hell)       | 12 m     |
 | `meadow.jpg`     | Blumenwiese                 | Livello 1 (Wildblumen)       | 7 m      |
 | `perennials.jpg` | Stauden & Gräser            | Hydrangea_white              | 4 m      |
+| `flowers.jpg`    | Blühstauden (Blumenhecke)   | Blumen Hecke lila Kopie 5    | 10 m     |
 | `reeds.jpg`      | Schilf                      | – (Platzhalter)              | 4 m      |
 | `hedge.jpg`      | Hecken                      | Mixed hedge                  | 3 m      |
 | `paving.jpg`     | Pflästerung / Kies          | Gravel_light gray            | 3 m      |
@@ -19,6 +20,7 @@ Dateiname = Material, als `.jpg` oder `.png` (nahtlos kachelbar, ca. 384–512 p
 | `stones.jpg`     | Trittplatten / Naturstein   | Polygonal Stone plates       | 3 m      |
 | `wood.jpg`       | Holzdeck                    | Wood deck                    | 2.5 m    |
 | `water.jpg`      | Wasser / See                | Water (2)                    | 15 m     |
+| `pool.jpg`       | Pool                        | Pool (Ausschnitt ohne Rand)  | 5 m      |
 | `building.jpg`   | Gebäude                     | – (weiss)                    | –        |
 
 Die Kachelgrösse in Metern steht in `src/lib/visualPlan/textures.ts`

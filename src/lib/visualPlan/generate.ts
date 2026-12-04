@@ -56,6 +56,8 @@ const HATCH_SPARSE_PT = 18; // gap bridged for sparse dot / cross hatches
 const STONE_MAX_PT = 22; // outlines up to this size count as stepping stones
 const CROWN_CLOSE_PT = 2; // gaps in crown outlines (dashed circles) that are bridged
 const CROWN_MIN_M = 0.3; // smallest crown radius in metres
+const PATH_MAX_M = 6; // widest path (metres) that is recognised from its two edge lines alone
+const PATH_MATERIALS = new Set<MaterialKey>(['paving', 'slabs', 'wood']);
 const ACCENT_SHARE = 0.12; // share of new trees drawn as red / flowering accents
 const PT_PER_M_AT_1 = 72 / 0.0254; // PDF points per metre at scale 1:1
 
@@ -439,6 +441,11 @@ export const generateVisualPlan = async (
       continue;
     }
     const area = g.material === 'lines' ? ink : areaFromInk(ink, g.mode, scale);
+    if (g.mode === 'outline' && PATH_MATERIALS.has(g.material)) {
+      // Paths are often drawn as two open edge lines only: the strip
+      // between edges up to PATH_MAX_M apart becomes path.
+      union(area, close(ink, Math.max(2, (PATH_MAX_M / 2) * pxPerMeter)));
+    }
     if (!areas.has(g.material)) areas.set(g.material, createMask(W, H));
     union(areas.get(g.material)!, area);
   }
@@ -471,11 +478,22 @@ export const generateVisualPlan = async (
   };
 
   // Water stays visible under nothing but itself: keep vegetation out of it.
-  const water = areas.get('water');
-  if (water) {
-    for (const key of ['meadow', 'perennials', 'lawn'] as MaterialKey[]) {
+  for (const wet of ['water', 'pool'] as MaterialKey[]) {
+    const water = areas.get(wet);
+    if (!water) continue;
+    for (const key of ['meadow', 'perennials', 'flowers', 'lawn'] as MaterialKey[]) {
       const m = areas.get(key);
       if (m) subtract(m, water);
+    }
+  }
+  // Planting beds inside paved areas: a paving outline also encloses the
+  // beds, so the planting is cut out of the hard surfaces.
+  for (const green of ['perennials', 'flowers', 'hedge', 'meadow', 'reeds'] as MaterialKey[]) {
+    const bed = areas.get(green);
+    if (!bed) continue;
+    for (const hard of ['paving', 'slabs', 'stones', 'wood'] as MaterialKey[]) {
+      const m = areas.get(hard);
+      if (m) subtract(m, bed);
     }
   }
 
@@ -531,7 +549,7 @@ export const generateVisualPlan = async (
         }
         lctx.globalAlpha = mat.edgeShade.alpha;
         lctx.globalCompositeOperation = 'source-atop';
-        lctx.drawImage(maskToCanvas(edge, [20, 40, 10]), 0, 0);
+        lctx.drawImage(maskToCanvas(edge, mat.edgeShade.color ?? [20, 40, 10]), 0, 0);
         lctx.globalAlpha = 1;
       }
       lctx.globalCompositeOperation = 'destination-in';

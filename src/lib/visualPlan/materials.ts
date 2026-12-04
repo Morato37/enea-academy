@@ -4,9 +4,11 @@
 export type MaterialKey =
   | 'lawn'
   | 'water'
+  | 'pool'
   | 'meadow'
   | 'reeds'
   | 'perennials'
+  | 'flowers'
   | 'paving'
   | 'slabs'
   | 'wood'
@@ -36,7 +38,7 @@ export interface MaterialDef {
   /** Drop shadow towards bottom-right (sizes in PDF points). */
   shadow?: { offset: number; blur: number; alpha: number };
   /** Darken towards the edge, gives tree crowns volume (PDF points). */
-  edgeShade?: { radius: number; alpha: number };
+  edgeShade?: { radius: number; alpha: number; color?: [number, number, number] };
   /** Draw the original linework on top (e.g. walls of the building). */
   keepLines?: number;
   /** Large-scale light/dark variation so big areas don't look flat. */
@@ -50,9 +52,14 @@ export interface MaterialDef {
 export const MATERIALS: MaterialDef[] = [
   { key: 'lawn', breakRepeat: true, label: 'Rasen (Grundfläche)', swatch: '#86b25a', variation: 0.16, defaultMode: 'hatch' },
   { key: 'water', breakRepeat: true, label: 'Wasser / See', swatch: '#bcd5e2', defaultMode: 'fill' },
+  {
+    key: 'pool', breakRepeat: true, label: 'Pool', swatch: '#a8d2e4', defaultMode: 'outline',
+    edgeShade: { radius: 4, alpha: 0.45, color: [40, 70, 85] },
+  },
   { key: 'meadow', breakRepeat: true, label: 'Blumenwiese', swatch: '#9cc46a', variation: 0.1, defaultMode: 'hatch' },
   { key: 'reeds', label: 'Schilf', swatch: '#9aa86a', defaultMode: 'outline' },
   { key: 'perennials', label: 'Stauden & Gräser', swatch: '#6e9650', variation: 0.08, defaultMode: 'hatch' },
+  { key: 'flowers', label: 'Blühstauden (Blumenhecke)', swatch: '#8fa874', variation: 0.06, defaultMode: 'hatch' },
   { key: 'paving', breakRepeat: true, label: 'Pflästerung', swatch: '#a5a39d', defaultMode: 'hatch' },
   { key: 'slabs', label: 'Plattenbelag', swatch: '#d8d6d0', defaultMode: 'hatch' },
   { key: 'wood', label: 'Holzdeck', swatch: '#b08a62', defaultMode: 'outline' },
@@ -107,9 +114,9 @@ const RULES: LayerRule[] = [
   { match: /^\d{3}\.\d{1,3}_L_(SHR|EXI)_.*hedge|^\d{3}\.\d{1,3}_L_BAM_/i, material: 'hedge', mode: 'outline' },
   { match: /^\d{3}\.\d{1,3}_L_(PSS|LAW)_.*_H$|^\d{3}\.\d{1,3}_L_.*(rasen|lawn|turf).*_H$/i, material: 'lawn', mode: 'hatch' },
   { match: /^\d{3}\.\d{1,3}_L_(PSS|LAW)_|^\d{3}\.\d{1,3}_L_.*(rasen|lawn|turf)/i, material: 'lawn', mode: 'outline' },
-  { match: /^(85\d|86\d)\.\d{1,3}_L_.*_H$|^\d{3}\.\d{1,3}_L_(SHR|PEP|GRA)_.*_H$|^\d{3}\.\d{1,3}_L_EXI_.*soft.*_H$/i, material: 'perennials', mode: 'hatch' },
-  { match: /^(85\d|86\d)\.\d{1,3}_L_|^\d{3}\.\d{1,3}_L_(SHR|PEP|GRA)_|^\d{3}\.\d{1,3}_L_EXI_.*soft/i, material: 'perennials', mode: 'outline' },
-  { match: /^\d{3}\.\d{1,3}_L_(WSP|WPF)_/i, material: 'water', mode: 'outline' },
+  { match: /^(85\d|86\d)\.\d{1,3}_L_.*_H$|^\d{3}\.\d{1,3}_L_(SHR|PEP|GRA)_.*_H$|^\d{3}\.\d{1,3}_L_EXI_.*soft.*_H$/i, material: 'flowers', mode: 'hatch' },
+  { match: /^(85\d|86\d)\.\d{1,3}_L_|^\d{3}\.\d{1,3}_L_(SHR|PEP|GRA)_|^\d{3}\.\d{1,3}_L_EXI_.*soft/i, material: 'flowers', mode: 'outline' },
+  { match: /^\d{3}\.\d{1,3}_L_(WSP|WPF)_/i, material: 'pool', mode: 'outline' },
   { match: /^\d{3}\.\d{1,3}_L_(EHL|EXI|PMD)_.*(gravel|kies|ghiaia|asphalt).*_H$/i, material: 'paving', mode: 'hatch' },
   { match: /^\d{3}\.\d{1,3}_L_(EHL|EXI|PMD)_.*(gravel|kies|ghiaia|asphalt)/i, material: 'paving', mode: 'outline' },
   { match: /^\d{3}\.\d{1,3}_L_(EHL|EXI)_.*(wood|deck|holz|bridge)/i, material: 'wood', mode: 'outline' },
@@ -147,7 +154,8 @@ const RULES: LayerRule[] = [
   { match: /rasen|lawn/i, material: 'lawn', mode: 'hatch' },
 
   // Water
-  { match: /^lb_|z[üu]richsee|wasserbecken|teich|pool|bassin|piscina|pond/i, material: 'water', mode: 'fill' },
+  { match: /pool|piscina|schwimmbad|swimming|wasserbecken|bassin/i, material: 'pool', mode: 'outline' },
+  { match: /^lb_|z[üu]richsee|teich|pond|lago|see$/i, material: 'water', mode: 'fill' },
 
   // Hard surfaces & building
   { match: /infrastruktur|geb[äa]udelinien|dach[üu]berstand|steinrandabschluss|mauer|brdr-nplt|^muri$|muretti/i, material: 'lines', mode: 'fill' },
