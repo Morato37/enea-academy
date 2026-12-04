@@ -1,15 +1,16 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  X, Loader2, Download, RotateCw, RefreshCw, Wand2, AlertCircle, Layers, RotateCcw,
+  X, Loader2, Download, RotateCw, RefreshCw, Wand2, AlertCircle, Layers, RotateCcw, MousePointerClick, Undo2,
 } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import type { PDFDocumentProxy } from 'pdfjs-dist/types/src/display/api';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
-  GroundMode, PlanLayer, Rotation, detectPlanScale, generateVisualPlan, surveyLayers,
+  EDITABLE_MATERIALS, GroundMode, PlanLayer, PlanZone, Rotation, VisualPlanResult, ZoneEdit, detectPlanScale,
+  generateVisualPlan, loadZoneEdits, saveZoneEdits, surveyLayers,
 } from '../../lib/visualPlan/generate';
 import {
-  LayerAssignment, LayerMode, MATERIALS, MaterialKey, defaultAssignment, loadOverrides, saveOverrides,
+  LayerAssignment, LayerMode, MATERIALS, MATERIAL_BY_KEY, MaterialKey, defaultAssignment, loadOverrides, saveOverrides,
 } from '../../lib/visualPlan/materials';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -52,6 +53,17 @@ const GROUNDS: { key: GroundMode; label: string; title: string }[] = [
 
 type Phase = 'loading' | 'survey' | 'generating' | 'done' | 'error';
 
+const materialLabel = (key: MaterialKey | 'none') =>
+  key === 'none' ? 'Keine Fläche (Grund)' : MATERIAL_BY_KEY.get(key)?.label ?? key;
+
+/** A clicked area and where the click was, in % of the image. */
+interface Selection {
+  zone: PlanZone;
+  left: number;
+  top: number;
+  highlightUrl: string;
+}
+
 export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planName, onClose }) => {
   const [phase, setPhase] = useState<Phase>('loading');
   const [progress, setProgress] = useState<{ message: string; fraction: number }>({ message: 'PDF laden…', fraction: 0 });
@@ -66,6 +78,12 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
   const [planScale, setPlanScale] = useState(200);
   const [accents, setAccents] = useState(true);
   const [ground, setGround] = useState<GroundMode>('auto');
+  // Areas re-assigned by clicking, remembered per plan (URL without token).
+  const planKey = pdfUrl.split('?')[0];
+  const [zoneEdits, setZoneEdits] = useState<ZoneEdit[]>(() => loadZoneEdits(planKey));
+  const zoneEditsRef = useRef(zoneEdits);
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const resultRef = useRef<VisualPlanResult | null>(null);
 
   const docRef = useRef<PDFDocumentProxy | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -80,9 +98,11 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
     const run = ++runRef.current;
     setPhase('generating');
     setError('');
+    setSelection(null);
     try {
       const scale = QUALITY.find(q => q.key === settings.quality)?.scale ?? 0.6;
-      const canvas = await generateVisualPlan(doc, planLayers, {
+      const result = await generateVisualPlan(doc, planLayers, {
+        zoneEdits: zoneEditsRef.current,
         scale,
         rotation: settings.rotation,
         planScale: settings.planScale,
@@ -93,8 +113,9 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
         },
       });
       if (!mountedRef.current || run !== runRef.current) return;
-      canvasRef.current = canvas;
-      setImageUrl(canvas.toDataURL('image/jpeg', 0.92));
+      resultRef.current = result;
+      canvasRef.current = result.canvas;
+      setImageUrl(result.canvas.toDataURL('image/jpeg', 0.92));
       setDirty(false);
       setPhase('done');
     } catch (e: unknown) {
@@ -204,6 +225,38 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
     rerender({ ground: g });
   };
 
+  /** Click on the plan: select the area under the pointer. */
+  const pickZone = (e: React.MouseEvent<HTMLImageElement>) => {
+    const result = resultRef.current;
+    if (busy || !result) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const fx = (e.clientX - rect.left) / rect.width;
+    const fy = (e.clientY - rect.top) / rect.height;
+    const zone = result.zoneAt(fx * result.canvas.width, fy * result.canvas.height);
+    if (!zone) return;
+    setSelection({
+      zone,
+      left: fx * 100,
+      top: fy * 100,
+      highlightUrl: zone.highlight ? zone.highlight.toDataURL('image/png') : '',
+    });
+  };
+
+  const applyZoneEdits = (next: ZoneEdit[]) => {
+    zoneEditsRef.current = next;
+    setZoneEdits(next);
+    saveZoneEdits(planKey, next);
+    setSelection(null);
+    if (busy) setDirty(true);
+    else generate(layers, settings);
+  };
+
+  const changeZone = (to: MaterialKey | 'none') => {
+    if (!selection || selection.zone.material === 'none' || to === selection.zone.material) return;
+    const { x, y, material } = selection.zone;
+    applyZoneEdits([...zoneEdits, { x, y, from: material, to }]);
+  };
+
   const toggleAccents = () => {
     setAccents(!accents);
     rerender({ accents: !accents });
@@ -233,9 +286,10 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
       return ia - ib || a.shortName.localeCompare(b.shortName);
     });
 
-  const usedMaterials = MATERIALS.filter(m =>
-    m.key === 'lawn' || layers.some(l => !l.isFrame && l.assignment.material === m.key),
-  );
+  const shown = resultRef.current?.materials;
+  const usedMaterials = MATERIALS.filter(m => shown
+    ? shown.includes(m.key)
+    : m.key === 'lawn' || layers.some(l => !l.isFrame && l.assignment.material === m.key));
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-gray-900/95">
@@ -336,11 +390,65 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
         {/* Preview */}
         <div className="flex-1 relative flex items-center justify-center p-4 min-w-0">
           {imageUrl && (
-            <img
-              src={imageUrl}
-              alt={`Visueller Plan ${planName}`}
-              className={`max-w-full max-h-full object-contain rounded-lg shadow-2xl transition-opacity ${busy ? 'opacity-40' : ''}`}
-            />
+            <div className="relative max-w-full max-h-full flex">
+              <img
+                src={imageUrl}
+                alt={`Visueller Plan ${planName}`}
+                onClick={pickZone}
+                className={`max-w-full max-h-[calc(100vh-7rem)] object-contain rounded-lg shadow-2xl transition-opacity ${busy ? 'opacity-40' : 'cursor-crosshair'}`}
+                title="Auf eine Fläche klicken, um ihr Material zu ändern"
+              />
+              {selection?.highlightUrl && (
+                <img
+                  src={selection.highlightUrl}
+                  alt=""
+                  className="absolute inset-0 w-full h-full opacity-45 pointer-events-none rounded-lg mix-blend-multiply"
+                />
+              )}
+              {selection && (
+                <div
+                  className="absolute z-10 bg-white rounded-lg shadow-xl border border-gray-200 p-3 w-60 text-xs"
+                  style={{
+                    left: `${Math.min(selection.left, 70)}%`,
+                    top: `${Math.min(selection.top, 75)}%`,
+                    transform: 'translate(8px, 8px)',
+                  }}
+                  onClick={e => e.stopPropagation()}
+                >
+                  <div className="flex items-start justify-between gap-2 mb-2">
+                    <div>
+                      <div className="text-[10px] uppercase tracking-wide text-gray-400">Fläche</div>
+                      <div className="font-medium text-gray-800">{materialLabel(selection.zone.material)}</div>
+                    </div>
+                    <button
+                      onClick={() => setSelection(null)}
+                      className="p-0.5 rounded hover:bg-gray-100 text-gray-400 hover:text-gray-600"
+                      title="Schliessen"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  {selection.zone.material === 'none' ? (
+                    <p className="text-gray-500">
+                      Hier ist keine Fläche gezeichnet. Den Grund (Rasen oder neutral) oben im Fenster wählen.
+                    </p>
+                  ) : (
+                    <label className="block">
+                      <span className="text-gray-500">Ändern in</span>
+                      <select
+                        autoFocus
+                        value={selection.zone.material}
+                        onChange={e => changeZone(e.target.value as MaterialKey | 'none')}
+                        className="mt-1 w-full text-xs px-1.5 py-1 border border-gray-200 rounded bg-white focus:outline-none focus:ring-1 focus:ring-emerald-400"
+                      >
+                        {EDITABLE_MATERIALS.map(k => <option key={k} value={k}>{materialLabel(k)}</option>)}
+                        <option value="none">{materialLabel('none')}</option>
+                      </select>
+                    </label>
+                  )}
+                </div>
+              )}
+            </div>
           )}
           {busy && (
             <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
@@ -383,6 +491,55 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
                 </li>
               ))}
             </ul>
+          </div>
+
+          <div className="p-4 border-b border-gray-100">
+            <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2 flex items-center gap-1.5">
+              <MousePointerClick className="w-3.5 h-3.5" />
+              Flächen bearbeiten
+            </h4>
+            <p className="text-[11px] text-gray-400">
+              Auf eine Fläche im Plan klicken und ein anderes Material wählen. Gilt nur für diesen Plan.
+            </p>
+            {zoneEdits.length > 0 && (
+              <>
+                <ul className="mt-2 space-y-1">
+                  {zoneEdits.map((edit, i) => (
+                    <li key={i} className="flex items-center gap-1.5 text-xs text-gray-700">
+                      <span className="flex-1 min-w-0 truncate" title={`${materialLabel(edit.from)} → ${materialLabel(edit.to)}`}>
+                        {materialLabel(edit.from)} → {materialLabel(edit.to)}
+                      </span>
+                      <button
+                        onClick={() => applyZoneEdits(zoneEdits.filter((_, j) => j !== i))}
+                        disabled={busy}
+                        className="p-0.5 rounded text-gray-400 hover:text-gray-700 hover:bg-gray-100 disabled:opacity-50"
+                        title="Änderung entfernen"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                <div className="flex gap-3 mt-2">
+                  <button
+                    onClick={() => applyZoneEdits(zoneEdits.slice(0, -1))}
+                    disabled={busy}
+                    className="inline-flex items-center gap-1 text-[11px] text-gray-500 hover:text-gray-800 disabled:opacity-50"
+                  >
+                    <Undo2 className="w-3 h-3" />
+                    Rückgängig
+                  </button>
+                  <button
+                    onClick={() => applyZoneEdits([])}
+                    disabled={busy}
+                    className="inline-flex items-center gap-1 text-[11px] text-gray-500 hover:text-gray-800 disabled:opacity-50"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    Alle zurücksetzen
+                  </button>
+                </div>
+              </>
+            )}
           </div>
 
           {showMapping && (
