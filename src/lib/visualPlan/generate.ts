@@ -52,14 +52,16 @@ export interface GenerateOptions {
 }
 
 /**
- * The user changed the material of one area: the connected area of material
- * `from` at PDF point (x, y) becomes `to` ('none' = undrawn ground).
+ * The user changed the material of one area: the area at PDF point (x, y)
+ * becomes `to` ('none' = undrawn ground). Areas are those the plan itself
+ * yields (before any edit), so an area keeps its outline even when it gets
+ * the same material as its neighbour. `from` is what it showed before.
  * PDF coordinates keep the edit valid for every resolution and rotation.
  */
 export interface ZoneEdit {
   x: number;
   y: number;
-  from: MaterialKey;
+  from: MaterialKey | 'none';
   to: MaterialKey | 'none';
 }
 
@@ -67,6 +69,8 @@ export interface ZoneEdit {
 export interface PlanZone {
   /** Material painted there, or 'none' for the undrawn ground. */
   material: MaterialKey | 'none';
+  /** False where the plan draws no area (plain ground): nothing to change. */
+  editable: boolean;
   /** PDF point of the click, for a ZoneEdit. */
   x: number;
   y: number;
@@ -673,17 +677,49 @@ export const generateVisualPlan = async (
     }
   }
 
-  // Areas the user re-assigned by clicking on them.
+  // Zones = the areas as the plan yields them, before any user edit: the
+  // connected area of the topmost material at a pixel. They keep their
+  // outline whatever material they are given later.
+  const zoneSource = new Map<MaterialKey, Mask>();
+  for (const key of EDITABLE_MATERIALS) {
+    const m = areas.get(key);
+    if (m && !isEmpty(m)) zoneSource.set(key, { ...m, data: new Uint8Array(m.data) });
+  }
+  const zoneOrder = MATERIALS.filter(m => zoneSource.has(m.key)).reverse();
+  const zoneAtPixel = (px: number, py: number, search = 0) => {
+    for (let r = 0; r <= search; r++) {
+      for (const mat of zoneOrder) {
+        const src = zoneSource.get(mat.key)!;
+        const xi = Math.round(px);
+        const yi = Math.round(py);
+        // exact pixel first, then the ring at distance r
+        const mask = r === 0
+          ? (xi >= 0 && yi >= 0 && xi < W && yi < H && src.data[yi * W + xi] ? componentAt(src, xi, yi) : null)
+          : componentAt(src, xi, yi, r);
+        if (mask) {
+          let first = 0;
+          while (!mask.data[first]) first++;
+          return { key: `${mat.key}:${first}`, material: mat.key, mask };
+        }
+      }
+    }
+    return null;
+  };
+  // Areas the user re-assigned by clicking on them, in order.
+  const zoneMaterial = new Map<string, MaterialKey | 'none'>();
   for (const edit of options.zoneEdits ?? []) {
-    const from = areas.get(edit.from);
-    if (!from) continue;
     const [px, py] = viewport.convertToViewportPoint(edit.x, edit.y);
-    const zone = componentAt(from, px, py, Math.round(2 * scale));
+    const zone = zoneAtPixel(px, py, Math.round(2 * scale));
     if (!zone) continue;
-    subtract(from, zone);
+    const current = zoneMaterial.get(zone.key) ?? zone.material;
+    if (current !== 'none') {
+      const m = areas.get(current);
+      if (m) subtract(m, zone.mask);
+    }
+    zoneMaterial.set(zone.key, edit.to);
     if (edit.to === 'none') continue;
     if (!areas.has(edit.to)) areas.set(edit.to, createMask(W, H));
-    union(areas.get(edit.to)!, zone);
+    union(areas.get(edit.to)!, zone.mask);
   }
 
   const out = makeCanvas(W, H);
@@ -822,25 +858,18 @@ export const generateVisualPlan = async (
   const result = makeCanvas(crop.w, crop.h);
   result.getContext('2d')!.drawImage(out, crop.x, crop.y, crop.w, crop.h, 0, 0, crop.w, crop.h);
 
-  // Hit testing: the topmost editable material under a pixel.
-  const editable = MATERIALS.filter(m => EDITABLE_MATERIALS.includes(m.key) && areas.has(m.key)).reverse();
+  // Hit testing: the zone under a pixel and the material it shows now.
   const zoneAt = (x: number, y: number): PlanZone | null => {
     if (x < 0 || y < 0 || x >= crop.w || y >= crop.h) return null;
     const px = Math.floor(x) + crop.x;
     const py = Math.floor(y) + crop.y;
     const [pdfX, pdfY] = viewport.convertToPdfPoint(px, py);
-    for (const mat of editable) {
-      const mask = areas.get(mat.key)!;
-      if (!mask.data[py * W + px]) continue;
-      const zone = componentAt(mask, px, py);
-      let highlight: HTMLCanvasElement | null = null;
-      if (zone) {
-        highlight = makeCanvas(crop.w, crop.h);
-        highlight.getContext('2d')!.drawImage(maskToCanvas(zone, [255, 200, 0]), crop.x, crop.y, crop.w, crop.h, 0, 0, crop.w, crop.h);
-      }
-      return { material: mat.key, x: pdfX, y: pdfY, highlight };
-    }
-    return { material: 'none', x: pdfX, y: pdfY, highlight: null };
+    const zone = zoneAtPixel(px, py);
+    if (!zone) return { material: 'none', editable: false, x: pdfX, y: pdfY, highlight: null };
+    const highlight = makeCanvas(crop.w, crop.h);
+    highlight.getContext('2d')!.drawImage(maskToCanvas(zone.mask, [255, 200, 0]), crop.x, crop.y, crop.w, crop.h, 0, 0, crop.w, crop.h);
+    const material = zoneMaterial.get(zone.key) ?? zone.material;
+    return { material, editable: true, x: pdfX, y: pdfY, highlight };
   };
 
   const ground = options.ground ?? 'auto';
