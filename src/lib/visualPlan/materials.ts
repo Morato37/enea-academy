@@ -133,7 +133,7 @@ const RULES: LayerRule[] = [
   { match: /^\d{3}\.\d{1,3}_L_EHL_.*stone.?pavers?/i, material: 'pavers', mode: 'outline' },
   { match: /^\d{3}\.\d{1,3}_L_(EHL|EXI)_.*(paver|paving|stone|platten|pietra|slab).*_H$|^\d{3}\.\d{1,3}_L_(EHL|EXI)_.*(paver|paving|stone|platten|pietra|slab) ?H$/i, material: 'slabs', mode: 'hatch' },
   { match: /^\d{3}\.\d{1,3}_L_(EHL|EXI)_.*(paver|paving|stone|platten|pietra|slab)/i, material: 'slabs', mode: 'outline' },
-  { match: /^\d{3}\.\d{1,3}_A_ARC_Building/i, material: 'building', mode: 'outline' },
+  { match: /^\d{3}\.\d{1,3}_A_ARC_(Building|Architecture$)/i, material: 'building', mode: 'outline' },
   { match: /^\d{3}\.\d{1,3}_(L_(WST|STR|EHL)_|L_EXI_.*(wall|stair)|A_ARC_Architecture)/i, material: 'lines', mode: 'fill' },
   { match: /^\d{3}\.\d{1,3}_[LA]_/i, material: 'ignore' },
 

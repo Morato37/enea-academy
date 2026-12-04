@@ -57,6 +57,8 @@ const STONE_MAX_PT = 22; // outlines up to this size count as stepping stones
 const CROWN_CLOSE_PT = 2; // gaps in crown outlines (dashed circles) that are bridged
 const CROWN_MIN_M = 0.3; // smallest crown radius in metres
 const PATH_MAX_M = 6; // widest path (metres) that is recognised from its two edge lines alone
+/** Architect's linework layers that are both building area and wall lines. */
+const ARCHITECTURE_LINES = /^\d{3}\.\d{1,3}_A_ARC_Architecture$/i;
 const PATH_MATERIALS = new Set<MaterialKey>(['paving', 'slabs', 'pavers', 'wood']);
 const ACCENT_SHARE = 0.12; // share of new trees drawn as red / flowering accents
 const PT_PER_M_AT_1 = 72 / 0.0254; // PDF points per metre at scale 1:1
@@ -414,6 +416,12 @@ export const generateVisualPlan = async (
     const key = `${l.assignment.material}:${l.assignment.mode}`;
     if (!groups.has(key)) groups.set(key, { material: l.assignment.material, mode: l.assignment.mode, ids: new Set() });
     groups.get(key)!.ids.add(l.id);
+    if (l.assignment.material === 'building' && ARCHITECTURE_LINES.test(l.shortName)) {
+      // The architect's layer holds the walls too: keep them as full lines
+      // on top of the filled building.
+      if (!groups.has('lines:fill')) groups.set('lines:fill', { material: 'lines', mode: 'fill', ids: new Set() });
+      groups.get('lines:fill')!.ids.add(l.id);
+    }
   }
 
   const viewport = page.getViewport({ scale, rotation });
