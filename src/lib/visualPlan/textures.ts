@@ -194,6 +194,9 @@ const PAINTERS: Record<Exclude<MaterialKey, 'lines'>, Painter> = {
     ctx.fillStyle = '#f7f7f4';
     ctx.fillRect(0, 0, s, s);
   },
+  // Fallbacks when the Enea texture file is missing.
+  pool: (...args) => PAINTERS.water(...args),
+  flowers: (...args) => PAINTERS.perennials(...args),
 };
 
 const imageCache = new Map<string, Promise<HTMLImageElement | null>>();
@@ -230,6 +233,8 @@ const TILE_METERS: Partial<Record<MaterialKey, number>> = {
   stones: 3,
   wood: 2.5,
   water: 15,
+  pool: 5,
+  flowers: 10,
 };
 const MIN_TILE_PX = 48;
 

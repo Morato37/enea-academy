@@ -471,11 +471,22 @@ export const generateVisualPlan = async (
   };
 
   // Water stays visible under nothing but itself: keep vegetation out of it.
-  const water = areas.get('water');
-  if (water) {
-    for (const key of ['meadow', 'perennials', 'lawn'] as MaterialKey[]) {
+  for (const wet of ['water', 'pool'] as MaterialKey[]) {
+    const water = areas.get(wet);
+    if (!water) continue;
+    for (const key of ['meadow', 'perennials', 'flowers', 'lawn'] as MaterialKey[]) {
       const m = areas.get(key);
       if (m) subtract(m, water);
+    }
+  }
+  // Planting beds inside paved areas: a paving outline also encloses the
+  // beds, so the planting is cut out of the hard surfaces.
+  for (const green of ['perennials', 'flowers', 'hedge', 'meadow', 'reeds'] as MaterialKey[]) {
+    const bed = areas.get(green);
+    if (!bed) continue;
+    for (const hard of ['paving', 'slabs', 'stones', 'wood'] as MaterialKey[]) {
+      const m = areas.get(hard);
+      if (m) subtract(m, bed);
     }
   }
 
@@ -531,7 +542,7 @@ export const generateVisualPlan = async (
         }
         lctx.globalAlpha = mat.edgeShade.alpha;
         lctx.globalCompositeOperation = 'source-atop';
-        lctx.drawImage(maskToCanvas(edge, [20, 40, 10]), 0, 0);
+        lctx.drawImage(maskToCanvas(edge, mat.edgeShade.color ?? [20, 40, 10]), 0, 0);
         lctx.globalAlpha = 1;
       }
       lctx.globalCompositeOperation = 'destination-in';
