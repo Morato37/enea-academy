@@ -56,6 +56,8 @@ const HATCH_SPARSE_PT = 18; // gap bridged for sparse dot / cross hatches
 const STONE_MAX_PT = 22; // outlines up to this size count as stepping stones
 const CROWN_CLOSE_PT = 2; // gaps in crown outlines (dashed circles) that are bridged
 const CROWN_MIN_M = 0.3; // smallest crown radius in metres
+const PATH_MAX_M = 4; // widest path (metres) that is recognised from its two edge lines alone
+const PATH_MATERIALS = new Set<MaterialKey>(['paving', 'slabs', 'wood']);
 const ACCENT_SHARE = 0.12; // share of new trees drawn as red / flowering accents
 const PT_PER_M_AT_1 = 72 / 0.0254; // PDF points per metre at scale 1:1
 
@@ -439,6 +441,11 @@ export const generateVisualPlan = async (
       continue;
     }
     const area = g.material === 'lines' ? ink : areaFromInk(ink, g.mode, scale);
+    if (g.mode === 'outline' && PATH_MATERIALS.has(g.material)) {
+      // Paths are often drawn as two open edge lines only: the strip
+      // between edges up to PATH_MAX_M apart becomes path.
+      union(area, close(ink, Math.max(2, (PATH_MAX_M / 2) * pxPerMeter)));
+    }
     if (!areas.has(g.material)) areas.set(g.material, createMask(W, H));
     union(areas.get(g.material)!, area);
   }
