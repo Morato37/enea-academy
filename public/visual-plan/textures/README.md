@@ -39,3 +39,11 @@ Krone in passender Grösse.
 Welche CAD-Layer welches Material bekommen, steht in
 `src/lib/visualPlan/materials.ts` und kann im Fenster unter «Layer-Zuordnung»
 angepasst werden.
+
+Einzelne Flächen lassen sich im Fenster anklicken und auf ein anderes Material
+setzen («Flächen bearbeiten»). Diese Änderungen gelten nur für den einen Plan
+und werden im Browser gespeichert.
+
+Zeichnet ein Layer `…_EHL_…Stone_pavers` die Schraffur in zwei Grössen (kleiner
+Verband um den Pool, grosse Platten auf dem Weg), wird der grobe Teil
+automatisch zu «Plattenbelag».

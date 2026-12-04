@@ -235,3 +235,55 @@ export const labelComponents = (mask: Mask): { labels: Int32Array; sizes: number
   }
   return { labels, sizes };
 };
+
+/**
+ * The 4-connected region of the mask at (x, y), or – when that pixel is empty –
+ * at the nearest set pixel within `search` pixels. Null if there is none.
+ */
+export const componentAt = (mask: Mask, x: number, y: number, search = 0): Mask | null => {
+  const { width: w, height: h, data } = mask;
+  const xi = Math.round(x);
+  const yi = Math.round(y);
+  let start = -1;
+  for (let r = 0; r <= search && start < 0; r++) {
+    for (let dy = -r; dy <= r && start < 0; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const px = xi + dx;
+        const py = yi + dy;
+        if (px < 0 || py < 0 || px >= w || py >= h || !data[py * w + px]) continue;
+        start = py * w + px;
+        break;
+      }
+    }
+  }
+  if (start < 0) return null;
+  const out = createMask(w, h);
+  const stack = new Int32Array(w * h);
+  let sp = 0;
+  stack[sp++] = start;
+  out.data[start] = 255;
+  while (sp > 0) {
+    const p = stack[--sp];
+    const px = p % w;
+    if (px > 0 && data[p - 1] && !out.data[p - 1]) { out.data[p - 1] = 255; stack[sp++] = p - 1; }
+    if (px < w - 1 && data[p + 1] && !out.data[p + 1]) { out.data[p + 1] = 255; stack[sp++] = p + 1; }
+    if (p >= w && data[p - w] && !out.data[p - w]) { out.data[p - w] = 255; stack[sp++] = p - w; }
+    if (p < w * (h - 1) && data[p + w] && !out.data[p + w]) { out.data[p + w] = 255; stack[sp++] = p + w; }
+  }
+  return out;
+};
+
+/** Nearest-neighbour resize of a mask to another resolution. */
+export const resampleMask = (mask: Mask, width: number, height: number): Mask => {
+  const out = createMask(width, height);
+  const sx = mask.width / width;
+  const sy = mask.height / height;
+  for (let y = 0; y < height; y++) {
+    const row = Math.min(mask.height - 1, Math.floor((y + 0.5) * sy)) * mask.width;
+    for (let x = 0; x < width; x++) {
+      out.data[y * width + x] = mask.data[row + Math.min(mask.width - 1, Math.floor((x + 0.5) * sx))];
+    }
+  }
+  return out;
+};

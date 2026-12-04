@@ -6,8 +6,8 @@
 
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist/types/src/display/api';
 import {
-  Mask, boxBlur, bounds, close, createMask, dilate, fillHoles, fillOutlines, isEmpty, labelComponents, maskFromImageData, maskToCanvas,
-  subtract, union,
+  Mask, boxBlur, bounds, close, componentAt, createMask, dilate, fillHoles, fillOutlines, isEmpty, labelComponents, maskFromImageData,
+  maskToCanvas, resampleMask, subtract, union,
 } from './masks';
 import {
   LayerAssignment, LayerMode, MATERIALS, MaterialDef, MaterialKey, resolveAssignment, shortLayerName,
@@ -46,8 +46,69 @@ export interface GenerateOptions {
    * lawn areas itself – then the rest is neutral surroundings.
    */
   ground?: GroundMode;
+  /** Areas the user re-assigned by clicking on them, applied in order. */
+  zoneEdits?: ZoneEdit[];
   onProgress?: (message: string, fraction: number) => void;
 }
+
+/**
+ * The user changed the material of one area: the connected area of material
+ * `from` at PDF point (x, y) becomes `to` ('none' = undrawn ground).
+ * PDF coordinates keep the edit valid for every resolution and rotation.
+ */
+export interface ZoneEdit {
+  x: number;
+  y: number;
+  from: MaterialKey;
+  to: MaterialKey | 'none';
+}
+
+/** A clickable area of the finished plan. */
+export interface PlanZone {
+  /** Material painted there, or 'none' for the undrawn ground. */
+  material: MaterialKey | 'none';
+  /** PDF point of the click, for a ZoneEdit. */
+  x: number;
+  y: number;
+  /** The whole area, in the size of the finished image, for highlighting. */
+  highlight: HTMLCanvasElement | null;
+}
+
+export interface VisualPlanResult {
+  canvas: HTMLCanvasElement;
+  /** Materials that ended up in the image (for the legend). */
+  materials: MaterialKey[];
+  /** Area under a pixel of the finished image (null outside the image). */
+  zoneAt: (x: number, y: number) => PlanZone | null;
+}
+
+// ── Area edits, remembered per plan in this browser ─────────────────────────
+const ZONE_STORAGE_KEY = 'enea.visualPlan.zoneEdits.v1';
+
+export const loadZoneEdits = (planKey: string): ZoneEdit[] => {
+  try {
+    const all = JSON.parse(localStorage.getItem(ZONE_STORAGE_KEY) ?? '{}');
+    return Array.isArray(all[planKey]) ? all[planKey] : [];
+  } catch {
+    return [];
+  }
+};
+
+export const saveZoneEdits = (planKey: string, edits: ZoneEdit[]): void => {
+  try {
+    const all = JSON.parse(localStorage.getItem(ZONE_STORAGE_KEY) ?? '{}');
+    if (edits.length > 0) all[planKey] = edits;
+    else delete all[planKey];
+    localStorage.setItem(ZONE_STORAGE_KEY, JSON.stringify(all));
+  } catch {
+    /* storage unavailable – edits just aren't remembered */
+  }
+};
+
+/** Materials whose areas can be re-assigned by clicking (not trees or lines). */
+export const EDITABLE_MATERIALS: MaterialKey[] = MATERIALS
+  .filter(m => m.defaultMode !== 'objects' && m.key !== 'lines')
+  .map(m => m.key);
 
 const INK_THRESHOLD = 12;
 const HATCH_CLOSE_PT = 8; // gap between hatch strokes that is bridged
@@ -57,10 +118,19 @@ const STONE_MAX_PT = 22; // outlines up to this size count as stepping stones
 const CROWN_CLOSE_PT = 2; // gaps in crown outlines (dashed circles) that are bridged
 const CROWN_MIN_M = 0.3; // smallest crown radius in metres
 const PATH_MAX_M = 6; // widest path (metres) that is recognised from its two edge lines alone
+const DOOR_MAX_M = 1.6; // widest wall opening (door, gate) that is closed to fill a building
 /** Architect's linework layers that are both building area and wall lines. */
 const ARCHITECTURE_LINES = /^\d{3}\.\d{1,3}_A_ARC_Architecture$/i;
 const PATH_MATERIALS = new Set<MaterialKey>(['paving', 'slabs', 'pavers', 'wood']);
 const ACCENT_SHARE = 0.12; // share of new trees drawn as red / flowering accents
+const HATCH_SCALE_RATIO = 1.6; // fine vs. coarse hatch: ink densities at least this far apart
+const HATCH_SCALE_VALLEY = 0.15; // the density histogram must dip this low between the two
+const HATCH_SCALE_WINDOW_M = 0.6; // window (metres) in which the hatch density is measured
+const HATCH_SCALE_PX_PER_M = 17; // resolution the hatch sizes are compared at
+const HATCH_SCALE_MAX_RENDER = 1.2; // …but never render larger than this for it
+const HATCH_SCALE_MIN_M2 = 6; // smallest area (m²) that is split off as the other pattern
+/** Hatch drawn in two sizes on one layer: the coarse part is another material. */
+const COARSE_HATCH: Partial<Record<MaterialKey, MaterialKey>> = { pavers: 'slabs' };
 const PT_PER_M_AT_1 = 72 / 0.0254; // PDF points per metre at scale 1:1
 
 const yieldToBrowser = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -333,6 +403,72 @@ export const surveyLayers = async (
 };
 
 /**
+ * One layer often holds the same hatch in two sizes – e.g. small pavers
+ * around the pool and large slabs on the path. Measures the local ink density
+ * (normalised to the area, so edges don't count as sparse) and, if it falls
+ * into two clearly different groups, returns the sparse (coarse) part.
+ */
+const coarseHatchPart = (ink: Mask, area: Mask, pxPerMeter: number): Mask | null => {
+  const r = Math.max(3, HATCH_SCALE_WINDOW_M * pxPerMeter);
+  const dens = boxBlur(ink, r);
+  const norm = boxBlur(area, r);
+  const n = area.data.length;
+  const value = new Float32Array(n).fill(-1);
+  const hist = new Float64Array(64);
+  let count = 0;
+  for (let p = 0; p < n; p++) {
+    if (!area.data[p] || norm.data[p] < 128) continue;
+    const v = Math.min(1, dens.data[p] / norm.data[p]);
+    value[p] = v;
+    hist[Math.min(63, Math.floor(v * 64))]++;
+    count++;
+  }
+  const minPx = HATCH_SCALE_MIN_M2 * pxPerMeter * pxPerMeter;
+  if (count < 2 * minPx) return null;
+  // Otsu threshold
+  let total = 0;
+  for (let i = 0; i < 64; i++) total += i * hist[i];
+  let best = -1;
+  let split = 0;
+  let w0 = 0;
+  let s0 = 0;
+  for (let i = 0; i < 63; i++) {
+    w0 += hist[i];
+    s0 += i * hist[i];
+    const w1 = count - w0;
+    if (w0 === 0 || w1 === 0) continue;
+    const m0 = s0 / w0;
+    const m1 = (total - s0) / w1;
+    const between = w0 * w1 * (m0 - m1) ** 2;
+    if (between > best) { best = between; split = i; }
+  }
+  let c0 = 0; let c1 = 0; let n0 = 0; let n1 = 0;
+  for (let i = 0; i < 64; i++) {
+    if (i <= split) { n0 += hist[i]; c0 += (i + 0.5) * hist[i]; } else { n1 += hist[i]; c1 += (i + 0.5) * hist[i]; }
+  }
+  if (n0 < minPx || n1 < minPx || c1 / n1 < HATCH_SCALE_RATIO * (c0 / n0)) return null;
+  // Two patterns give two separate peaks; one pattern that only varies
+  // (moiré of a fine hatch) fills the range between them.
+  const smooth = (i: number) => (hist[Math.max(0, i - 1)] + hist[i] + hist[Math.min(63, i + 1)]) / 3;
+  let peak0 = 0; let peak1 = 0; let valley = Infinity;
+  for (let i = 0; i < 64; i++) {
+    const v = smooth(i);
+    if (i <= split) peak0 = Math.max(peak0, v); else peak1 = Math.max(peak1, v);
+  }
+  for (let i = Math.floor(c0 / n0); i <= Math.floor(c1 / n1); i++) valley = Math.min(valley, smooth(i));
+  if (valley > HATCH_SCALE_VALLEY * Math.min(peak0, peak1)) return null;
+  const t = (split + 1) / 64;
+  let coarse = createMask(area.width, area.height);
+  for (let p = 0; p < n; p++) if (value[p] >= 0 && value[p] < t) coarse.data[p] = 255;
+  // Smooth the border between the two patterns, keep it inside the area.
+  coarse = boxBlur(coarse, r);
+  for (let p = 0; p < n; p++) coarse.data[p] = coarse.data[p] >= 128 && area.data[p] ? 255 : 0;
+  const { labels, sizes } = labelComponents(coarse);
+  for (let p = 0; p < n; p++) if (labels[p] && sizes[labels[p]] < minPx) coarse.data[p] = 0;
+  return isEmpty(coarse) ? null : coarse;
+};
+
+/**
  * Hatch → solid area. Sparse hatches (dots, wide crosses) stay full of gaps
  * with the fine closing; where the fine result covers little of what a
  * coarse closing finds, the coarse region is taken instead.
@@ -403,7 +539,7 @@ export const generateVisualPlan = async (
   doc: PDFDocumentProxy,
   layers: PlanLayer[],
   options: GenerateOptions,
-): Promise<HTMLCanvasElement> => {
+): Promise<VisualPlanResult> => {
   const { scale, onProgress } = options;
   const page = await doc.getPage(1);
   const rotation = (page.rotate + options.rotation) % 360;
@@ -432,6 +568,7 @@ export const generateVisualPlan = async (
   const inks = new Map<MaterialKey, Mask>();
   const pxPerMeter = (scale * PT_PER_M_AT_1) / options.planScale;
 
+  const coarseParts: { from: MaterialKey; to: MaterialKey; mask: Mask }[] = [];
   let step = 0;
   const totalSteps = groups.size + MATERIALS.length;
   for (const g of groups.values()) {
@@ -449,6 +586,28 @@ export const generateVisualPlan = async (
       continue;
     }
     const area = g.material === 'lines' ? ink : areaFromInk(ink, g.mode, scale);
+    const coarseKey = COARSE_HATCH[g.material];
+    if (coarseKey && g.mode === 'hatch') {
+      // Compare hatch sizes at a fixed resolution: too coarse a render blurs
+      // the fine hatch, too fine a one makes every hatch look sparse.
+      const mPerPt = options.planScale / PT_PER_M_AT_1;
+      const aScale = Math.min(HATCH_SCALE_MAX_RENDER, HATCH_SCALE_PX_PER_M * mPerPt);
+      let coarse: Mask | null;
+      if (Math.abs(aScale / scale - 1) < 0.15) {
+        coarse = coarseHatchPart(ink, area, pxPerMeter);
+      } else {
+        const aInk = maskFromImageData(await renderLayers(doc, page, allIds, g.ids, aScale, rotation), INK_THRESHOLD);
+        const found = coarseHatchPart(aInk, areaFromInk(aInk, g.mode, aScale), aScale / mPerPt);
+        coarse = found && resampleMask(found, W, H);
+        if (coarse) for (let p = 0; p < coarse.data.length; p++) if (!area.data[p]) coarse.data[p] = 0;
+      }
+      if (coarse) coarseParts.push({ from: g.material, to: coarseKey, mask: coarse });
+    }
+    if (g.mode === 'outline' && g.material === 'building') {
+      // Rooms are closed by walls except for their doors: bridge openings up
+      // to a door width in metres, so the result is the same at every resolution.
+      union(area, fillHoles(close(ink, Math.max(2, (DOOR_MAX_M / 2) * pxPerMeter))));
+    }
     if (g.mode === 'outline' && PATH_MATERIALS.has(g.material)) {
       // Paths are often drawn as two open edge lines only: the strip
       // between edges up to PATH_MAX_M apart becomes path.
@@ -456,6 +615,15 @@ export const generateVisualPlan = async (
     }
     if (!areas.has(g.material)) areas.set(g.material, createMask(W, H));
     union(areas.get(g.material)!, area);
+  }
+
+  // Coarse hatch parts become their own material – also where the layer's
+  // outline group fills the same area.
+  for (const part of coarseParts) {
+    const from = areas.get(part.from);
+    if (from) subtract(from, part.mask);
+    if (!areas.has(part.to)) areas.set(part.to, createMask(W, H));
+    union(areas.get(part.to)!, part.mask);
   }
 
   // Crop to the drawn content, without the legend samples.
@@ -503,6 +671,19 @@ export const generateVisualPlan = async (
       const m = areas.get(hard);
       if (m) subtract(m, bed);
     }
+  }
+
+  // Areas the user re-assigned by clicking on them.
+  for (const edit of options.zoneEdits ?? []) {
+    const from = areas.get(edit.from);
+    if (!from) continue;
+    const [px, py] = viewport.convertToViewportPoint(edit.x, edit.y);
+    const zone = componentAt(from, px, py, Math.round(2 * scale));
+    if (!zone) continue;
+    subtract(from, zone);
+    if (edit.to === 'none') continue;
+    if (!areas.has(edit.to)) areas.set(edit.to, createMask(W, H));
+    union(areas.get(edit.to)!, zone);
   }
 
   const out = makeCanvas(W, H);
@@ -640,6 +821,35 @@ export const generateVisualPlan = async (
 
   const result = makeCanvas(crop.w, crop.h);
   result.getContext('2d')!.drawImage(out, crop.x, crop.y, crop.w, crop.h, 0, 0, crop.w, crop.h);
+
+  // Hit testing: the topmost editable material under a pixel.
+  const editable = MATERIALS.filter(m => EDITABLE_MATERIALS.includes(m.key) && areas.has(m.key)).reverse();
+  const zoneAt = (x: number, y: number): PlanZone | null => {
+    if (x < 0 || y < 0 || x >= crop.w || y >= crop.h) return null;
+    const px = Math.floor(x) + crop.x;
+    const py = Math.floor(y) + crop.y;
+    const [pdfX, pdfY] = viewport.convertToPdfPoint(px, py);
+    for (const mat of editable) {
+      const mask = areas.get(mat.key)!;
+      if (!mask.data[py * W + px]) continue;
+      const zone = componentAt(mask, px, py);
+      let highlight: HTMLCanvasElement | null = null;
+      if (zone) {
+        highlight = makeCanvas(crop.w, crop.h);
+        highlight.getContext('2d')!.drawImage(maskToCanvas(zone, [255, 200, 0]), crop.x, crop.y, crop.w, crop.h, 0, 0, crop.w, crop.h);
+      }
+      return { material: mat.key, x: pdfX, y: pdfY, highlight };
+    }
+    return { material: 'none', x: pdfX, y: pdfY, highlight: null };
+  };
+
+  const ground = options.ground ?? 'auto';
+  const lawnGround = ground === 'lawn' || (ground === 'auto' && !(areas.get('lawn') && !isEmpty(areas.get('lawn')!)));
+  const materials = MATERIALS.map(m => m.key).filter(key =>
+    (key === 'lawn' && lawnGround)
+    || (areas.has(key) && !isEmpty(areas.get(key)!))
+    || (crowns.get(key)?.length ?? 0) > 0);
+
   onProgress?.('Fertig', 1);
-  return result;
+  return { canvas: result, materials, zoneAt };
 };
