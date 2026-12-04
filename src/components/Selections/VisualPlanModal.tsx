@@ -37,11 +37,37 @@ interface LabelDraft {
   top: number;
 }
 
-const QUALITY: { key: string; label: string; scale: number }[] = [
-  { key: 'preview', label: 'Preview', scale: 0.35 },
-  { key: 'standard', label: 'Standard', scale: 0.6 },
-  { key: 'high', label: 'High (print)', scale: 1.0 },
+/**
+ * scale: pixels per PDF point for finding the areas; pxPerMeter: resolution
+ * the image is painted at (lines come straight from the PDF, so it stays
+ * sharp); maxPixels caps the image size for very large sheets.
+ */
+const QUALITY: { key: string; label: string; scale: number; pxPerMeter: number; maxPixels: number }[] = [
+  { key: 'preview', label: 'Preview', scale: 0.35, pxPerMeter: 8, maxPixels: 6e6 },
+  { key: 'standard', label: 'Standard', scale: 0.6, pxPerMeter: 20, maxPixels: 16e6 },
+  { key: 'high', label: 'High (print)', scale: 1.0, pxPerMeter: 32, maxPixels: 36e6 },
 ];
+const PT_PER_M = 72 / 0.0254; // PDF points per metre at 1:1
+
+/**
+ * Options for the generator from the modal's settings. `paintQuality` only
+ * changes the painted resolution: the areas (and so the trees chosen) stay
+ * exactly those of the plan on screen.
+ */
+const renderOptions = (settings: RenderSettings, zoneEdits: ZoneEdit[], paintQuality = settings.quality) => {
+  const find = (key: string) => QUALITY.find(x => x.key === key) ?? QUALITY[1];
+  const q = find(paintQuality);
+  return {
+    zoneEdits,
+    scale: find(settings.quality).scale,
+    outputScale: (q.pxPerMeter * settings.planScale) / PT_PER_M,
+    maxPixels: q.maxPixels,
+    rotation: settings.rotation,
+    planScale: settings.planScale,
+    accents: settings.accents,
+    ground: settings.ground,
+  };
+};
 
 const MODE_LABELS: Record<LayerMode, string> = {
   hatch: 'Hatch',
@@ -121,6 +147,7 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
   const [sheetPage, setSheetPage] = useState('1');
   const [sheetNorth, setSheetNorth] = useState(true);
   const [sheetBusy, setSheetBusy] = useState(false);
+  const [sheetProgress, setSheetProgress] = useState('');
 
   const docRef = useRef<PDFDocumentProxy | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -134,7 +161,13 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
     const { canvas, boxes } = await planWithLabels(result.canvas, list, result.toCanvas);
     canvasRef.current = canvas;
     labelBoxesRef.current = boxes;
-    setImageUrl(canvas.toDataURL('image/jpeg', 0.92));
+    // A blob URL: a data URL of a large image would be many megabytes of text.
+    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+    if (!blob) return;
+    setImageUrl(previous => {
+      if (previous) URL.revokeObjectURL(previous);
+      return URL.createObjectURL(blob);
+    });
   }, []);
 
   const generate = useCallback(async (planLayers: PlanLayer[], settings: RenderSettings) => {
@@ -145,14 +178,8 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
     setError('');
     setSelection(null);
     try {
-      const scale = QUALITY.find(q => q.key === settings.quality)?.scale ?? 0.6;
       const result = await generateVisualPlan(doc, planLayers, {
-        zoneEdits: zoneEditsRef.current,
-        scale,
-        rotation: settings.rotation,
-        planScale: settings.planScale,
-        accents: settings.accents,
-        ground: settings.ground,
+        ...renderOptions(settings, zoneEditsRef.current),
         onProgress: (message, fraction) => {
           if (mountedRef.current && run === runRef.current) setProgress({ message, fraction });
         },
@@ -343,10 +370,19 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
   };
 
   const downloadSheet = async () => {
-    const result = resultRef.current;
-    if (!result) return;
+    const current = resultRef.current;
+    const pdf = docRef.current;
+    if (!current || !pdf) return;
     setSheetBusy(true);
     try {
+      // The sheet is for printing: render at print resolution unless the plan already is.
+      const result = quality === 'high'
+        ? current
+        : await generateVisualPlan(pdf, layers, {
+          ...renderOptions(settings, zoneEditsRef.current, 'high'),
+          onProgress: (message, fraction) => setSheetProgress(`${Math.round(fraction * 100)}% · ${message}`),
+        });
+      setSheetProgress('Laying out the sheet…');
       const doc = await createVisualPlanSheet({
         canvas: result.canvas,
         labels,
@@ -364,6 +400,7 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
       setError('The A3 sheet could not be created.');
     } finally {
       setSheetBusy(false);
+      setSheetProgress('');
     }
   };
 
@@ -380,12 +417,12 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${planName.replace(/[^a-zA-Z0-9._-]+/g, '_')}_visuell.png`;
+      a.download = `${planName.replace(/[^a-zA-Z0-9._-]+/g, '_')}_visual.jpg`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }, 'image/png');
+    }, 'image/jpeg', 0.93); // a PNG of a textured plan this size would be tens of megabytes
   };
 
   const visibleLayers = layers
@@ -524,7 +561,7 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
                   </label>
                 </div>
                 <p className="text-[11px] text-gray-400">
-                  A3 landscape, framed around the garden. Labels: use “Add label” first.
+                  A3 landscape, framed around the garden, rendered at print resolution. Labels: use “Add label” first.
                 </p>
                 <button
                   onClick={downloadSheet}
@@ -534,6 +571,7 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
                   {sheetBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
                   Download PDF
                 </button>
+                {sheetProgress && <p className="text-[11px] text-gray-500 truncate" title={sheetProgress}>{sheetProgress}</p>}
               </div>
             )}
           </div>
@@ -543,7 +581,7 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
             className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-cyan-600 hover:bg-cyan-700 text-white text-xs rounded-lg transition-colors disabled:opacity-50"
           >
             <Download className="w-3.5 h-3.5" />
-            Download PNG
+            Download JPG
           </button>
           <button
             onClick={onClose}
