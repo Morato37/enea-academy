@@ -75,6 +75,13 @@ const foliage = (ctx: Ctx, size: number, u: number, r: () => number, count: numb
 
 type Painter = (ctx: Ctx, size: number, u: number, r: () => number) => void;
 
+const treeFoliage: Painter = (ctx, s, u, r) => {
+  ctx.fillStyle = '#55833a';
+  ctx.fillRect(0, 0, s, s);
+  foliage(ctx, s, u, r, 700, 2.5, 6, ['#4f7b34', '#6b9a48', '#3f6a2a', '#5f8f3f'], 0.8);
+  foliage(ctx, s, u, r, 900, 1, 2.5, ['#7fae58', '#8dbb63', '#9cc670'], 0.55);
+};
+
 const PAINTERS: Record<Exclude<MaterialKey, 'lines'>, Painter> = {
   lawn: (ctx, s, u, r) => {
     ctx.fillStyle = '#84b058';
@@ -122,12 +129,9 @@ const PAINTERS: Record<Exclude<MaterialKey, 'lines'>, Painter> = {
     foliage(ctx, s, u, r, 2200, 1, 2.6, ['#4b7a36', '#355d27', '#5a8a40', '#2f5422'], 0.85);
     foliage(ctx, s, u, r, 500, 0.5, 1.2, ['#7aa556', '#86b061'], 0.5);
   },
-  trees: (ctx, s, u, r) => {
-    ctx.fillStyle = '#55833a';
-    ctx.fillRect(0, 0, s, s);
-    foliage(ctx, s, u, r, 700, 2.5, 6, ['#4f7b34', '#6b9a48', '#3f6a2a', '#5f8f3f'], 0.8);
-    foliage(ctx, s, u, r, 900, 1, 2.5, ['#7fae58', '#8dbb63', '#9cc670'], 0.55);
-  },
+  trees: (ctx, s, u, r) => treeFoliage(ctx, s, u, r),
+  treesExisting: (ctx, s, u, r) => treeFoliage(ctx, s, u, r),
+  shrubs: (ctx, s, u, r) => treeFoliage(ctx, s, u, r),
   paving: (ctx, s, u, r) => {
     ctx.fillStyle = '#8f8d87';
     ctx.fillRect(0, 0, s, s);
@@ -212,18 +216,63 @@ export const loadCustomTexture = (key: MaterialKey): Promise<HTMLImageElement | 
 };
 
 /**
+ * Real-world size (metres) one tile of an Enea texture covers. Kept a bit
+ * larger than nature where the detail would otherwise vanish on the plan.
+ */
+const TILE_METERS: Partial<Record<MaterialKey, number>> = {
+  lawn: 12,
+  meadow: 7,
+  perennials: 4,
+  reeds: 4,
+  hedge: 3,
+  paving: 3,
+  slabs: 3,
+  stones: 3,
+  wood: 2.5,
+  water: 15,
+};
+const MIN_TILE_PX = 48;
+
+/** Scales an image to an exact tile size, halving step by step for quality. */
+const resampleTile = (img: HTMLImageElement, size: number): HTMLCanvasElement => {
+  let src: CanvasImageSource = img;
+  let w = img.naturalWidth;
+  let h = img.naturalHeight;
+  while (w / 2 > size && h / 2 > size) {
+    const c = document.createElement('canvas');
+    c.width = Math.round(w / 2);
+    c.height = Math.round(h / 2);
+    const cx = c.getContext('2d')!;
+    cx.imageSmoothingQuality = 'high';
+    cx.drawImage(src, 0, 0, c.width, c.height);
+    src = c;
+    w = c.width;
+    h = c.height;
+  }
+  const out = document.createElement('canvas');
+  out.width = size;
+  out.height = size;
+  const ox = out.getContext('2d')!;
+  ox.imageSmoothingQuality = 'high';
+  ox.drawImage(src, 0, 0, size, size);
+  return out;
+};
+
+/**
  * Returns a repeatable tile for the material.
  * `unit` = pixels per texture unit; it scales the procedural detail with the
  * render resolution so textures keep their real-world size.
+ * `pxPerMeter` sizes the real Enea textures to the plan scale.
  */
 export const createTextureTile = async (
   key: Exclude<MaterialKey, 'lines'>,
   unit: number,
+  pxPerMeter: number,
 ): Promise<{ tile: CanvasImageSource; scale: number; custom: boolean }> => {
   const custom = await loadCustomTexture(key);
   if (custom) {
-    // Real textures are assumed to be authored for ~1 unit = 1 px.
-    return { tile: custom, scale: unit, custom: true };
+    const size = Math.max(MIN_TILE_PX, Math.round((TILE_METERS[key] ?? 4) * pxPerMeter));
+    return { tile: resampleTile(custom, size), scale: 1, custom: true };
   }
   const size = Math.max(96, Math.round(256 * unit));
   const c = document.createElement('canvas');

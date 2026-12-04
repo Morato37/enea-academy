@@ -12,6 +12,8 @@ import {
   LayerAssignment, LayerMode, MATERIALS, MaterialDef, MaterialKey, resolveAssignment, shortLayerName,
 } from './materials';
 import { createTextureTile } from './textures';
+import { Crown, findCrowns } from './crowns';
+import { SpriteSet, loadSprites } from './sprites';
 
 export interface PlanLayer {
   id: string;
@@ -30,6 +32,10 @@ export interface GenerateOptions {
   /** Pixels per PDF point. 0.6 ≈ 2000 px on the long side of an A0 sheet. */
   scale: number;
   rotation: Rotation;
+  /** Plan scale denominator (200 for 1:200). */
+  planScale: number;
+  /** Mix red / flowering accent trees in among the new trees. */
+  accents: boolean;
   onProgress?: (message: string, fraction: number) => void;
 }
 
@@ -37,8 +43,45 @@ const INK_THRESHOLD = 12;
 const HATCH_CLOSE_PT = 8; // gap between hatch strokes that is bridged
 const HATCH_HOLE_PT = 24; // leftover holes in hatches up to this size are filled
 const STONE_MAX_PT = 22; // outlines up to this size count as stepping stones
+const CROWN_CLOSE_PT = 1.5; // gaps in crown outlines that are bridged
+const CROWN_MIN_M = 0.3; // smallest crown radius in metres
+const PT_PER_M_AT_1 = 72 / 0.0254; // PDF points per metre at scale 1:1
 
 const yieldToBrowser = () => new Promise(resolve => setTimeout(resolve, 0));
+
+/** Reads the plan scale (e.g. "1:200") from the title block text. */
+export const detectPlanScale = async (doc: PDFDocumentProxy): Promise<number | null> => {
+  try {
+    const page = await doc.getPage(1);
+    const text = await page.getTextContent();
+    const counts = new Map<number, number>();
+    for (const item of text.items) {
+      const str = 'str' in item ? item.str : '';
+      for (const m of str.matchAll(/(?:^|[^\d.])1\s*:\s*(\d{2,4})(?!\d)/g)) {
+        const v = Number(m[1]);
+        if (v >= 20 && v <= 2500) counts.set(v, (counts.get(v) ?? 0) + 1);
+      }
+    }
+    let best: number | null = null;
+    for (const [v, n] of counts) if (best === null || n > counts.get(best)!) best = v;
+    return best;
+  } catch {
+    return null;
+  }
+};
+
+const SPRITE_SET: Partial<Record<MaterialKey, SpriteSet>> = {
+  trees: 'tree',
+  treesExisting: 'existing',
+  shrubs: 'shrub',
+};
+
+/** Small deterministic hash so a tree keeps its look between renders. */
+const hash = (a: number, b: number) => {
+  let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
 
 const listGroups = async (doc: PDFDocumentProxy) => {
   const config = await doc.getOptionalContentConfig();
@@ -180,7 +223,9 @@ export const generateVisualPlan = async (
   const W = Math.round(viewport.width);
   const H = Math.round(viewport.height);
   const areas = new Map<MaterialKey, Mask>();
+  const objectAreas = new Map<MaterialKey, Mask>();
   const inks = new Map<MaterialKey, Mask>();
+  const pxPerMeter = (scale * PT_PER_M_AT_1) / options.planScale;
 
   let step = 0;
   const totalSteps = groups.size + MATERIALS.length;
@@ -192,14 +237,26 @@ export const generateVisualPlan = async (
     const ink = maskFromImageData(img, INK_THRESHOLD);
     if (!inks.has(g.material)) inks.set(g.material, createMask(W, H));
     union(inks.get(g.material)!, ink);
+    if (g.mode === 'objects' && g.material !== 'lines') {
+      const area = fillHoles(close(ink, Math.max(1, CROWN_CLOSE_PT * scale)));
+      if (!objectAreas.has(g.material)) objectAreas.set(g.material, createMask(W, H));
+      union(objectAreas.get(g.material)!, area);
+      continue;
+    }
     const area = g.material === 'lines' ? ink : areaFromInk(ink, g.mode, scale);
     if (!areas.has(g.material)) areas.set(g.material, createMask(W, H));
     union(areas.get(g.material)!, area);
   }
 
+  const crowns = new Map<MaterialKey, Crown[]>();
+  for (const [key, mask] of objectAreas) {
+    crowns.set(key, findCrowns(mask, Math.max(2, CROWN_MIN_M * pxPerMeter)));
+  }
+
   // Crop to the drawn content.
   const content = createMask(W, H);
   for (const m of areas.values()) union(content, m);
+  for (const m of objectAreas.values()) union(content, m);
   const box = bounds(content) ?? { x: 0, y: 0, w: W, h: H };
   const margin = Math.round(Math.max(W, H) * 0.02);
   const crop = {
@@ -233,7 +290,7 @@ export const generateVisualPlan = async (
       octx.globalAlpha = 1;
       return;
     }
-    const { tile, scale: tileScale } = await createTextureTile(mat.key, unit);
+    const { tile, scale: tileScale, custom } = await createTextureTile(mat.key, unit, pxPerMeter);
 
     if (mask && mat.shadow) {
       const sh = boxBlur(mask, mat.shadow.blur * scale);
@@ -248,6 +305,16 @@ export const generateVisualPlan = async (
     if (tileScale !== 1) pattern.setTransform(new DOMMatrix().scale(tileScale, tileScale));
     lctx.fillStyle = pattern;
     lctx.fillRect(0, 0, W, H);
+    if (custom && mat.breakRepeat) {
+      // A second, rotated and larger copy at half strength: the two grids
+      // don't line up, so the repetition of the tile disappears.
+      const second = lctx.createPattern(tile, 'repeat')!;
+      second.setTransform(new DOMMatrix().rotate(37).scale(1.37, 1.37));
+      lctx.globalAlpha = 0.5;
+      lctx.fillStyle = second;
+      lctx.fillRect(0, 0, W, H);
+      lctx.globalAlpha = 1;
+    }
     if (mat.variation) paintVariation(lctx, W, H, mat.variation, mat.key.length * 1013 + 7);
 
     if (mask) {
@@ -277,6 +344,45 @@ export const generateVisualPlan = async (
     }
   };
 
+  /** Places a top-view cutout on every crown, with a soft drop shadow. */
+  const paintCrowns = async (mat: MaterialDef, list: Crown[]) => {
+    const setName = SPRITE_SET[mat.key] ?? 'shrub';
+    const sprites = await loadSprites(setName);
+    const accents = options.accents && setName === 'tree' ? await loadSprites('accent') : [];
+    if (sprites.length === 0) {
+      // Cutouts missing – paint the crowns with the texture instead.
+      await paintMaterial(mat, objectAreas.get(mat.key) ?? null);
+      return;
+    }
+    const sorted = [...list].sort((a, b) => b.r - a.r);
+
+    // Shadows first so no crown is darkened by its neighbour's shadow.
+    for (const c of sorted) {
+      const off = c.r * 0.3;
+      const R = c.r * 1.15;
+      const g = octx.createRadialGradient(c.x + off, c.y + off, R * 0.3, c.x + off, c.y + off, R);
+      const a = mat.shadow?.alpha ?? 0.4;
+      g.addColorStop(0, `rgba(25,40,20,${a})`);
+      g.addColorStop(0.7, `rgba(25,40,20,${a * 0.6})`);
+      g.addColorStop(1, 'rgba(25,40,20,0)');
+      octx.fillStyle = g;
+      octx.fillRect(c.x + off - R, c.y + off - R, 2 * R, 2 * R);
+    }
+    for (const c of sorted) {
+      // Seed from PDF coordinates, so the choice is the same at every resolution.
+      const h1 = hash(Math.round(c.x / scale / 4), Math.round(c.y / scale / 4));
+      const h2 = hash(Math.round(c.y / scale / 4) + 17, Math.round(c.x / scale / 4) - 5);
+      const pool = accents.length > 0 && h2 < 0.22 ? accents : sprites;
+      const img = pool[Math.floor(h1 * pool.length) % pool.length];
+      const R = c.r * 1.08;
+      octx.save();
+      octx.translate(c.x, c.y);
+      octx.rotate(h2 * Math.PI * 2);
+      octx.drawImage(img, -R, -R, 2 * R, 2 * R);
+      octx.restore();
+    }
+  };
+
   for (const mat of MATERIALS) {
     onProgress?.(`Textur auftragen: ${mat.label}`, step++ / totalSteps);
     await yieldToBrowser();
@@ -286,8 +392,9 @@ export const generateVisualPlan = async (
       continue;
     }
     const mask = areas.get(mat.key);
-    if (!mask || isEmpty(mask)) continue;
-    await paintMaterial(mat, mask);
+    if (mask && !isEmpty(mask)) await paintMaterial(mat, mask);
+    const list = crowns.get(mat.key);
+    if (list && list.length > 0) await paintCrowns(mat, list);
   }
 
   const result = makeCanvas(crop.w, crop.h);
