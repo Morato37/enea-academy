@@ -13,7 +13,9 @@ export type MaterialKey =
   | 'stones'
   | 'hedge'
   | 'building'
+  | 'treesExisting'
   | 'trees'
+  | 'shrubs'
   | 'lines';
 
 /**
@@ -22,8 +24,9 @@ export type MaterialKey =
  *  - outline: closed outlines are filled
  *  - small:   only small closed outlines are filled (stepping stones)
  *  - fill:    take the drawing as it is (solid fills)
+ *  - objects: every circle is one plant – a top-view cutout is placed there
  */
-export type LayerMode = 'hatch' | 'outline' | 'small' | 'fill';
+export type LayerMode = 'hatch' | 'outline' | 'small' | 'fill' | 'objects';
 
 export interface MaterialDef {
   key: MaterialKey;
@@ -38,17 +41,19 @@ export interface MaterialDef {
   keepLines?: number;
   /** Large-scale light/dark variation so big areas don't look flat. */
   variation?: number;
+  /** Organic texture: lay a rotated second copy over it to hide the tile grid. */
+  breakRepeat?: boolean;
   defaultMode: LayerMode;
 }
 
 /** Bottom-to-top paint order. */
 export const MATERIALS: MaterialDef[] = [
-  { key: 'lawn', label: 'Rasen (Grundfläche)', swatch: '#86b25a', variation: 0.12, defaultMode: 'hatch' },
-  { key: 'water', label: 'Wasser / See', swatch: '#bcd5e2', defaultMode: 'fill' },
-  { key: 'meadow', label: 'Blumenwiese', swatch: '#9cc46a', variation: 0.1, defaultMode: 'hatch' },
+  { key: 'lawn', breakRepeat: true, label: 'Rasen (Grundfläche)', swatch: '#86b25a', variation: 0.16, defaultMode: 'hatch' },
+  { key: 'water', breakRepeat: true, label: 'Wasser / See', swatch: '#bcd5e2', defaultMode: 'fill' },
+  { key: 'meadow', breakRepeat: true, label: 'Blumenwiese', swatch: '#9cc46a', variation: 0.1, defaultMode: 'hatch' },
   { key: 'reeds', label: 'Schilf', swatch: '#9aa86a', defaultMode: 'outline' },
   { key: 'perennials', label: 'Stauden & Gräser', swatch: '#6e9650', variation: 0.08, defaultMode: 'hatch' },
-  { key: 'paving', label: 'Pflästerung', swatch: '#a5a39d', defaultMode: 'hatch' },
+  { key: 'paving', breakRepeat: true, label: 'Pflästerung', swatch: '#a5a39d', defaultMode: 'hatch' },
   { key: 'slabs', label: 'Plattenbelag', swatch: '#d8d6d0', defaultMode: 'hatch' },
   { key: 'wood', label: 'Holzdeck', swatch: '#b08a62', defaultMode: 'outline' },
   { key: 'stones', label: 'Trittplatten / Naturstein', swatch: '#ebe9e3', defaultMode: 'small' },
@@ -61,7 +66,15 @@ export const MATERIALS: MaterialDef[] = [
     shadow: { offset: 6, blur: 5, alpha: 0.3 }, keepLines: 0.45,
   },
   {
-    key: 'trees', label: 'Bäume & Sträucher', swatch: '#5d8a3e', defaultMode: 'outline',
+    key: 'treesExisting', label: 'Bäume (Bestand)', swatch: '#6f8f55', defaultMode: 'objects',
+    shadow: { offset: 7, blur: 6, alpha: 0.4 }, edgeShade: { radius: 6, alpha: 0.35 },
+  },
+  {
+    key: 'shrubs', label: 'Sträucher', swatch: '#4f7a3a', defaultMode: 'objects',
+    shadow: { offset: 4, blur: 4, alpha: 0.35 }, edgeShade: { radius: 3, alpha: 0.3 },
+  },
+  {
+    key: 'trees', label: 'Bäume (neu)', swatch: '#5d8a3e', defaultMode: 'objects',
     shadow: { offset: 7, blur: 6, alpha: 0.4 }, edgeShade: { radius: 6, alpha: 0.35 },
   },
   { key: 'lines', label: 'Linien (Mauern, Kanten)', swatch: '#6b6b66', defaultMode: 'fill' },
@@ -96,8 +109,10 @@ const RULES: LayerRule[] = [
   { match: /hecke|shar-brdr/i, material: 'hedge', mode: 'outline' },
   { match: /patt-grnd/i, material: 'perennials', mode: 'hatch' },
   { match: /grnd-edge|stauden|gr[äa]ser|hortensie|beet/i, material: 'perennials', mode: 'outline' },
-  { match: /b[äa]ume hatch/i, material: 'trees', mode: 'fill' },
-  { match: /tree-\d+m|shrb-cano|shrb-\d+m|b[äa]ume|baum|str[äa]ucher/i, material: 'trees', mode: 'outline' },
+  { match: /b[äa]ume hatch/i, material: 'trees', mode: 'objects' },
+  { match: /b[äa]ume bestand|baum.*bestand|bestand.*baum|tree-exst/i, material: 'treesExisting', mode: 'objects' },
+  { match: /shrb-cano|shrb-\d+m|str[äa]ucher/i, material: 'shrubs', mode: 'objects' },
+  { match: /tree-\d+m|b[äa]ume|baum/i, material: 'trees', mode: 'objects' },
   { match: /rasen|lawn/i, material: 'lawn', mode: 'hatch' },
 
   // Water
@@ -130,7 +145,7 @@ export const defaultAssignment = (layerName: string): LayerAssignment => {
 };
 
 // ── User overrides (per browser, keyed by short layer name) ─────────────────
-const STORAGE_KEY = 'enea.visualPlan.layerMapping.v1';
+const STORAGE_KEY = 'enea.visualPlan.layerMapping.v2';
 
 export const loadOverrides = (): Record<string, LayerAssignment> => {
   try {

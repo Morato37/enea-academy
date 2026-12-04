@@ -5,7 +5,9 @@ import {
 import * as pdfjsLib from 'pdfjs-dist';
 import type { PDFDocumentProxy } from 'pdfjs-dist/types/src/display/api';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { PlanLayer, Rotation, generateVisualPlan, surveyLayers } from '../../lib/visualPlan/generate';
+import {
+  PlanLayer, Rotation, detectPlanScale, generateVisualPlan, surveyLayers,
+} from '../../lib/visualPlan/generate';
 import {
   LayerAssignment, LayerMode, MATERIALS, MaterialKey, defaultAssignment, loadOverrides, saveOverrides,
 } from '../../lib/visualPlan/materials';
@@ -29,7 +31,17 @@ const MODE_LABELS: Record<LayerMode, string> = {
   outline: 'Umriss füllen',
   small: 'Kleine Umrisse',
   fill: 'Wie gezeichnet',
+  objects: 'Einzelne Kronen',
 };
+
+const PLAN_SCALES = [100, 200, 250, 500, 1000];
+
+interface RenderSettings {
+  rotation: Rotation;
+  quality: string;
+  planScale: number;
+  accents: boolean;
+}
 
 type Phase = 'loading' | 'survey' | 'generating' | 'done' | 'error';
 
@@ -44,6 +56,8 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
   const [imageUrl, setImageUrl] = useState('');
   const [dirty, setDirty] = useState(false);
   const [showMapping, setShowMapping] = useState(false);
+  const [planScale, setPlanScale] = useState(200);
+  const [accents, setAccents] = useState(true);
 
   const docRef = useRef<PDFDocumentProxy | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -52,17 +66,19 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
 
   const busy = phase === 'loading' || phase === 'survey' || phase === 'generating';
 
-  const generate = useCallback(async (planLayers: PlanLayer[], rot: Rotation, qualityKey: string) => {
+  const generate = useCallback(async (planLayers: PlanLayer[], settings: RenderSettings) => {
     const doc = docRef.current;
     if (!doc) return;
     const run = ++runRef.current;
     setPhase('generating');
     setError('');
     try {
-      const scale = QUALITY.find(q => q.key === qualityKey)?.scale ?? 0.6;
+      const scale = QUALITY.find(q => q.key === settings.quality)?.scale ?? 0.6;
       const canvas = await generateVisualPlan(doc, planLayers, {
         scale,
-        rotation: rot,
+        rotation: settings.rotation,
+        planScale: settings.planScale,
+        accents: settings.accents,
         onProgress: (message, fraction) => {
           if (mountedRef.current && run === runRef.current) setProgress({ message, fraction });
         },
@@ -101,7 +117,10 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
           return;
         }
         setLayers(found);
-        await generate(found, 270, 'standard');
+        const detected = (await detectPlanScale(doc)) ?? 200;
+        if (cancelled) return;
+        setPlanScale(detected);
+        await generate(found, { rotation: 270, quality: 'standard', planScale: detected, accents: true });
       } catch (e: unknown) {
         if (cancelled) return;
         console.error('Visual plan: PDF could not be read', e);
@@ -147,17 +166,33 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
     setDirty(true);
   };
 
+  const settings: RenderSettings = { rotation, quality, planScale, accents };
+
+  /** Applies a changed setting and renders again right away (or later if busy). */
+  const rerender = (patch: Partial<RenderSettings>) => {
+    if (busy) setDirty(true);
+    else generate(layers, { ...settings, ...patch });
+  };
+
   const rotate = () => {
     const next = ((rotation + 90) % 360) as Rotation;
     setRotation(next);
-    if (busy) setDirty(true);
-    else generate(layers, next, quality);
+    rerender({ rotation: next });
   };
 
   const changeQuality = (q: string) => {
     setQuality(q);
-    if (busy) setDirty(true);
-    else generate(layers, rotation, q);
+    rerender({ quality: q });
+  };
+
+  const changePlanScale = (v: number) => {
+    setPlanScale(v);
+    rerender({ planScale: v });
+  };
+
+  const toggleAccents = () => {
+    setAccents(!accents);
+    rerender({ accents: !accents });
   };
 
   const download = () => {
@@ -207,6 +242,27 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
           >
             {QUALITY.map(q => <option key={q.key} value={q.key}>{q.label}</option>)}
           </select>
+          <select
+            value={planScale}
+            onChange={e => changePlanScale(Number(e.target.value))}
+            disabled={busy}
+            className="text-xs px-2 py-1.5 border border-gray-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-emerald-400 disabled:opacity-50"
+            title="Massstab des Plans (bestimmt die Grösse der Texturen)"
+          >
+            {[...new Set([...PLAN_SCALES, planScale])].sort((a, b) => a - b).map(v => (
+              <option key={v} value={v}>1:{v}</option>
+            ))}
+          </select>
+          <label className="inline-flex items-center gap-1.5 px-2 py-1.5 text-xs text-gray-700 cursor-pointer select-none" title="Rote und blühende Bäume zwischen die neuen Bäume mischen">
+            <input
+              type="checkbox"
+              checked={accents}
+              onChange={toggleAccents}
+              disabled={busy}
+              className="accent-emerald-600"
+            />
+            Akzentbäume
+          </label>
           <button
             onClick={rotate}
             disabled={busy}
@@ -227,7 +283,7 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
           </button>
           {dirty && (
             <button
-              onClick={() => generate(layers, rotation, quality)}
+              onClick={() => generate(layers, settings)}
               disabled={busy}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs rounded-lg transition-colors disabled:opacity-50"
             >
@@ -355,9 +411,9 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
           )}
 
           <div className="p-4 text-[11px] text-gray-400 border-t border-gray-100">
-            Prototyp mit Platzhalter-Texturen. Eigene Texturen als
-            <code className="mx-1 text-gray-500">public/visual-plan/textures/&lt;name&gt;.jpg</code>
-            ablegen (z. B. <code className="text-gray-500">lawn.jpg</code>, <code className="text-gray-500">meadow.jpg</code>).
+            Texturen und Bäume aus den Enea Adobe-Bibliotheken (Textures 1, Trees Plan 1,
+            Perennials &amp; Grasses Plan 1). Austauschen unter
+            <code className="mx-1 text-gray-500">public/visual-plan/</code>.
           </div>
         </aside>
       </div>
