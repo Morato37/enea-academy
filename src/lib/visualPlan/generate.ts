@@ -34,8 +34,16 @@ export type GroundMode = 'auto' | 'lawn' | 'neutral';
 const NEUTRAL_GROUND = '#e6e4da';
 
 export interface GenerateOptions {
-  /** Pixels per PDF point. 0.6 ≈ 2000 px on the long side of an A0 sheet. */
+  /** Pixels per PDF point for finding the areas. 0.6 ≈ 2000 px on the long side of an A0 sheet. */
   scale: number;
+  /**
+   * Pixels per PDF point of the finished image (default: scale). Areas are
+   * found at `scale` and painted at this resolution, with the plan's lines
+   * drawn straight from the PDF – sharp when zoomed in or printed.
+   */
+  outputScale?: number;
+  /** Upper limit for the finished image in pixels; the output scale is lowered to fit. */
+  maxPixels?: number;
   rotation: Rotation;
   /** Plan scale denominator (200 for 1:200). */
   planScale: number;
@@ -74,7 +82,7 @@ export interface PlanZone {
   /** PDF point of the click, for a ZoneEdit. */
   x: number;
   y: number;
-  /** The whole area, in the size of the finished image, for highlighting. */
+  /** The whole area over the finished image, for highlighting (lower resolution, stretch it to the image). */
   highlight: HTMLCanvasElement | null;
 }
 
@@ -132,7 +140,8 @@ const DOOR_MAX_M = 1.6; // widest wall opening (door, gate) that is closed to fi
 /** Architect's linework layers that are both building area and wall lines. */
 const ARCHITECTURE_LINES = /^\d{3}\.\d{1,3}_A_ARC_Architecture$/i;
 const PATH_MATERIALS = new Set<MaterialKey>(['paving', 'slabs', 'pavers', 'wood']);
-const SHADOW_DIR: [number, number] = [-0.55, -0.83]; // cast shadows fall up and to the left
+const SHADOW_DIR: [number, number] = [-0.55, -0.83];
+const LINE_WIDTH_M = 0.06; // drawn width of the plan's lines // cast shadows fall up and to the left
 const HAZE_FALLOFF_M = 5; // width of the fade from the garden into the surroundings
 const HAZE_BLUR_M = 3; // the surroundings are this much out of focus…
 const HAZE_COLOR = '#7d9b6c'; // …and veiled in this misty green
@@ -361,13 +370,15 @@ const renderLayers = async (
   visibleIds: Set<string>,
   scale: number,
   rotation: number,
+  /** Only this part of the page (pixels at `scale`); default the whole page. */
+  region?: { x: number; y: number; w: number; h: number },
 ): Promise<ImageData> => {
   const config = await doc.getOptionalContentConfig();
   for (const id of allIds) config.setVisibility(id, visibleIds.has(id));
-  const viewport = page.getViewport({ scale, rotation });
+  const viewport = page.getViewport({ scale, rotation, offsetX: -(region?.x ?? 0), offsetY: -(region?.y ?? 0) });
   const canvas = document.createElement('canvas');
-  canvas.width = Math.round(viewport.width);
-  canvas.height = Math.round(viewport.height);
+  canvas.width = region ? region.w : Math.round(viewport.width);
+  canvas.height = region ? region.h : Math.round(viewport.height);
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
   await page.render({
     canvas,
@@ -527,6 +538,12 @@ const makeCanvas = (w: number, h: number) => {
   return c;
 };
 
+/** Frees a large canvas at once (browsers, Safari above all, cap the total canvas memory). */
+const release = (c: HTMLCanvasElement) => {
+  c.width = 0;
+  c.height = 0;
+};
+
 /** Soft, large-scale light and dark patches so big areas look natural. */
 const paintVariation = (ctx: CanvasRenderingContext2D, w: number, h: number, strength: number, seed: number) => {
   let s = seed;
@@ -570,8 +587,11 @@ const siteMask = (
   return fillHoles(close(dilate(design, 2 * pxPerMeter), 10 * pxPerMeter));
 };
 
-/** Blurs and veils everything outside the site, fading in over HAZE_FALLOFF_M. */
-const paintHaze = (out: HTMLCanvasElement, site: Mask, pxPerMeter: number) => {
+/**
+ * Blurs and veils everything outside the site. `siteSoft` is the site, already
+ * softened over HAZE_FALLOFF_M, at the size of `out`.
+ */
+const paintHaze = (out: HTMLCanvasElement, siteSoft: HTMLCanvasElement, pxPerMeter: number) => {
   const W = out.width;
   const H = out.height;
   // Blur by halving the image step by step and scaling it back up.
@@ -594,8 +614,9 @@ const paintHaze = (out: HTMLCanvasElement, site: Mask, pxPerMeter: number) => {
   paintVariation(hctx, W, H, 0.22, 9173);
   // Keep the haze only outside the (softened) site.
   hctx.globalCompositeOperation = 'destination-out';
-  hctx.drawImage(maskToCanvas(boxBlur(site, Math.max(1, HAZE_FALLOFF_M * pxPerMeter / 2))), 0, 0);
+  hctx.drawImage(siteSoft, 0, 0);
   out.getContext('2d')!.drawImage(haze, 0, 0);
+  release(haze);
 };
 
 export const generateVisualPlan = async (
@@ -632,6 +653,9 @@ export const generateVisualPlan = async (
   const pxPerMeter = (scale * PT_PER_M_AT_1) / options.planScale;
 
   const coarseParts: { from: MaterialKey; to: MaterialKey; mask: Mask }[] = [];
+  // Layers per material, to draw their lines again at the output resolution.
+  const inkIds = new Map<MaterialKey, Set<string>>();
+  let legendCut: Mask | null = null;
   let step = 0;
   const totalSteps = groups.size + MATERIALS.length;
   for (const g of groups.values()) {
@@ -642,6 +666,8 @@ export const generateVisualPlan = async (
     const ink = maskFromImageData(img, INK_THRESHOLD);
     if (!inks.has(g.material)) inks.set(g.material, createMask(W, H));
     union(inks.get(g.material)!, ink);
+    if (!inkIds.has(g.material)) inkIds.set(g.material, new Set());
+    for (const id of g.ids) inkIds.get(g.material)!.add(id);
     if (g.mode === 'objects' && g.material !== 'lines') {
       const area = fillOutlines(ink, Math.max(1, Math.round(CROWN_CLOSE_PT * scale)));
       if (!objectAreas.has(g.material)) objectAreas.set(g.material, createMask(W, H));
@@ -699,6 +725,7 @@ export const generateVisualPlan = async (
     for (let i = 0; i < legend.data.length; i++) if (content.data[i] && !plan.data[i]) legend.data[i] = 255;
     const cut = dilate(legend, Math.max(2, 4 * scale));
     for (const m of [...areas.values(), ...objectAreas.values(), ...inks.values()]) subtract(m, cut);
+    legendCut = cut;
   }
   let box = mainDrawingBounds(plan) ?? { x: 0, y: 0, w: W, h: H };
   const lineMask = areas.get('lines');
@@ -781,37 +808,108 @@ export const generateVisualPlan = async (
     union(areas.get(edit.to)!, zone.mask);
   }
 
-  const out = makeCanvas(W, H);
+  // Painting happens on the cropped plan at the output resolution: k output
+  // pixels per analysis pixel.
+  let k = Math.max(1, (options.outputScale ?? scale) / scale);
+  if (options.maxPixels) k = Math.max(1, Math.min(k, Math.sqrt(options.maxPixels / (crop.w * crop.h))));
+  const OW = Math.round(crop.w * k);
+  const OH = Math.round(crop.h * k);
+  const outScale = scale * k;
+  const outPxPerMeter = pxPerMeter * k;
+
+  /** Draws an analysis-size canvas onto the output: cropped, scaled smoothly, optionally offset. */
+  const drawUp = (ctx: CanvasRenderingContext2D, src: HTMLCanvasElement, dx = 0, dy = 0) => {
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(src, crop.x, crop.y, crop.w, crop.h, dx, dy, OW, OH);
+  };
+  /** A mask at output size with a crisp, anti-aliased edge: scaled smoothly, then sharpened. */
+  const upMask = (mask: Mask): HTMLCanvasElement => {
+    const c = makeCanvas(OW, OH);
+    const ctx = c.getContext('2d', { willReadFrequently: true })!;
+    drawUp(ctx, maskToCanvas(mask));
+    const b = k >= 1.5 ? bounds(mask) : null;
+    if (!b) return c;
+    const x0 = Math.max(0, Math.floor((b.x - crop.x - 1) * k));
+    const y0 = Math.max(0, Math.floor((b.y - crop.y - 1) * k));
+    const x1 = Math.min(OW, Math.ceil((b.x + b.w - crop.x + 1) * k));
+    const y1 = Math.min(OH, Math.ceil((b.y + b.h - crop.y + 1) * k));
+    if (x1 <= x0 || y1 <= y0) return c;
+    const img = ctx.getImageData(x0, y0, x1 - x0, y1 - y0);
+    const gain = k / 1.5;
+    const d = img.data;
+    for (let i = 3; i < d.length; i += 4) {
+      const a = d[i];
+      if (a !== 0 && a !== 255) d[i] = (a - 128) * gain + 128; // clamped by the array
+    }
+    ctx.putImageData(img, x0, y0);
+    return c;
+  };
+  /** A material's lines straight from the PDF at the output resolution – sharp at any zoom. */
+  const vectorInk = async (key: MaterialKey, color: [number, number, number]): Promise<HTMLCanvasElement | null> => {
+    const ids = inkIds.get(key);
+    if (!ids) return null;
+    const img = await renderLayers(doc, page, allIds, ids, outScale, rotation, { x: Math.round(crop.x * k), y: Math.round(crop.y * k), w: OW, h: OH });
+    const d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const dark = 255 - Math.min(d[i], d[i + 1], d[i + 2]);
+      d[i] = color[0];
+      d[i + 1] = color[1];
+      d[i + 2] = color[2];
+      d[i + 3] = dark < INK_THRESHOLD ? 0 : dark * 6; // light-grey plotted lines count fully, like the area masks
+    }
+    const c = makeCanvas(OW, OH);
+    const ctx = c.getContext('2d')!;
+    ctx.putImageData(img, 0, 0);
+    // CAD lines are hairlines: give them a width in metres, as on the printed plan.
+    const grow = Math.round((LINE_WIDTH_M * outPxPerMeter - 1) / 2);
+    if (grow > 0) {
+      const thin = makeCanvas(OW, OH);
+      thin.getContext('2d')!.drawImage(c, 0, 0);
+      for (let r = 1; r <= grow; r++) {
+        for (const [dx, dy] of [[r, 0], [-r, 0], [0, r], [0, -r]]) ctx.drawImage(thin, dx, dy);
+      }
+      release(thin);
+    }
+    if (legendCut) {
+      ctx.globalCompositeOperation = 'destination-out';
+      drawUp(ctx, maskToCanvas(legendCut));
+    }
+    return c;
+  };
+
+  const out = makeCanvas(OW, OH);
   const octx = out.getContext('2d')!;
-  const layer = makeCanvas(W, H);
+  const layer = makeCanvas(OW, OH);
   const lctx = layer.getContext('2d')!;
-  const unit = scale * 1.5;
+  const unit = outScale * 1.5;
 
   const paintMaterial = async (mat: MaterialDef, mask: Mask | null) => {
     if (mat.key === 'lines') {
-      const ink = inks.get('lines');
+      const ink = await vectorInk('lines', [80, 80, 76]);
       if (!ink) return;
       octx.globalAlpha = 0.5;
-      octx.drawImage(maskToCanvas(ink, [80, 80, 76]), 0, 0);
+      octx.drawImage(ink, 0, 0);
       octx.globalAlpha = 1;
+      release(ink);
       return;
     }
-    const { tile, scale: tileScale, custom } = await createTextureTile(mat.key, unit, pxPerMeter);
+    const { tile, scale: tileScale, custom } = await createTextureTile(mat.key, unit, outPxPerMeter);
 
     if (mask && mat.shadow) {
       const sh = boxBlur(mask, Math.max(1, mat.shadow.blur * pxPerMeter));
-      const off = mat.shadow.offset * pxPerMeter;
+      const off = mat.shadow.offset * outPxPerMeter;
       octx.globalAlpha = mat.shadow.alpha;
-      octx.drawImage(maskToCanvas(sh, [25, 40, 20]), off * SHADOW_DIR[0], off * SHADOW_DIR[1]);
+      drawUp(octx, maskToCanvas(sh, [25, 40, 20]), off * SHADOW_DIR[0], off * SHADOW_DIR[1]);
       octx.globalAlpha = 1;
     }
 
     lctx.globalCompositeOperation = 'source-over';
-    lctx.clearRect(0, 0, W, H);
+    lctx.clearRect(0, 0, OW, OH);
     const pattern = lctx.createPattern(tile, 'repeat')!;
     if (tileScale !== 1) pattern.setTransform(new DOMMatrix().scale(tileScale, tileScale));
     lctx.fillStyle = pattern;
-    lctx.fillRect(0, 0, W, H);
+    lctx.fillRect(0, 0, OW, OH);
     if (custom && mat.breakRepeat) {
       // A second, rotated and larger copy at half strength: the two grids
       // don't line up, so the repetition of the tile disappears.
@@ -819,10 +917,10 @@ export const generateVisualPlan = async (
       second.setTransform(new DOMMatrix().rotate(37).scale(1.37, 1.37));
       lctx.globalAlpha = 0.5;
       lctx.fillStyle = second;
-      lctx.fillRect(0, 0, W, H);
+      lctx.fillRect(0, 0, OW, OH);
       lctx.globalAlpha = 1;
     }
-    if (mat.variation) paintVariation(lctx, W, H, mat.variation, mat.key.length * 1013 + 7);
+    if (mat.variation) paintVariation(lctx, OW, OH, mat.variation, mat.key.length * 1013 + 7);
 
     if (mask) {
       if (mat.edgeShade) {
@@ -834,20 +932,23 @@ export const generateVisualPlan = async (
         }
         lctx.globalAlpha = mat.edgeShade.alpha;
         lctx.globalCompositeOperation = 'source-atop';
-        lctx.drawImage(maskToCanvas(edge, mat.edgeShade.color ?? [20, 40, 10]), 0, 0);
+        drawUp(lctx, maskToCanvas(edge, mat.edgeShade.color ?? [20, 40, 10]));
         lctx.globalAlpha = 1;
       }
       lctx.globalCompositeOperation = 'destination-in';
-      lctx.drawImage(maskToCanvas(boxBlur(mask, Math.max(1, 0.5 * scale))), 0, 0);
+      const edge = upMask(mask);
+      lctx.drawImage(edge, 0, 0);
+      release(edge);
       lctx.globalCompositeOperation = 'source-over';
     }
     octx.drawImage(layer, 0, 0);
 
-    const ink = inks.get(mat.key);
+    const ink = mat.keepLines ? await vectorInk(mat.key, [90, 90, 86]) : null;
     if (mat.keepLines && ink) {
       octx.globalAlpha = mat.keepLines;
-      octx.drawImage(maskToCanvas(ink, [90, 90, 86]), 0, 0);
+      octx.drawImage(ink, 0, 0);
       octx.globalAlpha = 1;
+      release(ink);
     }
   };
 
@@ -864,7 +965,9 @@ export const generateVisualPlan = async (
     const sorted = [...list].sort((a, b) => b.r - a.r);
 
     // Shadows first so no crown is darkened by its neighbour's shadow.
-    for (const c of sorted) {
+    // Crown position and size on the output image.
+    const at = (c: Crown) => ({ x: (c.x - crop.x) * k, y: (c.y - crop.y) * k, r: c.r * k });
+    for (const c of sorted.map(at)) {
       const sx = c.x + c.r * 0.45 * SHADOW_DIR[0];
       const sy = c.y + c.r * 0.45 * SHADOW_DIR[1];
       const R = c.r * 1.25;
@@ -882,9 +985,10 @@ export const generateVisualPlan = async (
       const h2 = hash(Math.round(c.y / scale / 4) + 17, Math.round(c.x / scale / 4) - 5);
       const pool = accents.length > 0 && h2 < ACCENT_SHARE ? accents : sprites;
       const img = pool[Math.floor(h1 * pool.length) % pool.length];
-      const R = c.r * 1.08;
+      const o = at(c);
+      const R = o.r * 1.08;
       octx.save();
-      octx.translate(c.x, c.y);
+      octx.translate(o.x, o.y);
       octx.rotate(h2 * Math.PI * 2);
       octx.drawImage(img, -R, -R, 2 * R, 2 * R);
       octx.restore();
@@ -904,8 +1008,8 @@ export const generateVisualPlan = async (
       } else {
         // The plan draws its lawn itself: what is not drawn is surroundings.
         octx.fillStyle = NEUTRAL_GROUND;
-        octx.fillRect(0, 0, W, H);
-        paintVariation(octx, W, H, 0.05, 4242);
+        octx.fillRect(0, 0, OW, OH);
+        paintVariation(octx, OW, OH, 0.05, 4242);
         if (hasLawn) await paintMaterial(mat, drawnLawn);
       }
       continue;
@@ -920,16 +1024,20 @@ export const generateVisualPlan = async (
   onProgress?.('Softening the surroundings', step / totalSteps);
   await yieldToBrowser();
   const site = siteMask(areas, objectAreas, pxPerMeter, W, H);
-  if (site) paintHaze(out, site, pxPerMeter);
-
-  const result = makeCanvas(crop.w, crop.h);
-  result.getContext('2d')!.drawImage(out, crop.x, crop.y, crop.w, crop.h, 0, 0, crop.w, crop.h);
+  if (site) {
+    const soft = makeCanvas(OW, OH);
+    drawUp(soft.getContext('2d')!, maskToCanvas(boxBlur(site, Math.max(1, HAZE_FALLOFF_M * pxPerMeter / 2))));
+    paintHaze(out, soft, outPxPerMeter);
+    release(soft);
+  }
+  release(layer);
+  const result = out;
 
   // Hit testing: the zone under a pixel and the material it shows now.
   const zoneAt = (x: number, y: number): PlanZone | null => {
-    if (x < 0 || y < 0 || x >= crop.w || y >= crop.h) return null;
-    const px = Math.floor(x) + crop.x;
-    const py = Math.floor(y) + crop.y;
+    if (x < 0 || y < 0 || x >= OW || y >= OH) return null;
+    const px = Math.floor(x / k) + crop.x;
+    const py = Math.floor(y / k) + crop.y;
     const [pdfX, pdfY] = viewport.convertToPdfPoint(px, py);
     const zone = zoneAtPixel(px, py);
     if (!zone) return { material: 'none', editable: false, x: pdfX, y: pdfY, highlight: null };
@@ -948,14 +1056,14 @@ export const generateVisualPlan = async (
 
   const toCanvas = (x: number, y: number): [number, number] => {
     const [px, py] = viewport.convertToViewportPoint(x, y);
-    return [px - crop.x, py - crop.y];
+    return [(px - crop.x) * k, (py - crop.y) * k];
   };
   const siteBounds = site && bounds(site);
   const siteBox = siteBounds && {
-    x: Math.max(0, siteBounds.x - crop.x),
-    y: Math.max(0, siteBounds.y - crop.y),
-    w: Math.min(crop.w, siteBounds.x + siteBounds.w - crop.x) - Math.max(0, siteBounds.x - crop.x),
-    h: Math.min(crop.h, siteBounds.y + siteBounds.h - crop.y) - Math.max(0, siteBounds.y - crop.y),
+    x: Math.max(0, siteBounds.x - crop.x) * k,
+    y: Math.max(0, siteBounds.y - crop.y) * k,
+    w: (Math.min(crop.w, siteBounds.x + siteBounds.w - crop.x) - Math.max(0, siteBounds.x - crop.x)) * k,
+    h: (Math.min(crop.h, siteBounds.y + siteBounds.h - crop.y) - Math.max(0, siteBounds.y - crop.y)) * k,
   };
 
   onProgress?.('Done', 1);
