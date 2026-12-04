@@ -10,7 +10,7 @@ import {
   maskToCanvas, resampleMask, subtract, union,
 } from './masks';
 import {
-  LayerAssignment, LayerMode, MATERIALS, MaterialDef, MaterialKey, resolveAssignment, shortLayerName,
+  LayerAssignment, LayerMode, MATERIALS, MaterialDef, MaterialKey, materialsIn, resolveAssignment, shortLayerName,
 } from './materials';
 import { createTextureTile } from './textures';
 import { Crown, findCrowns } from './crowns';
@@ -386,7 +386,7 @@ export const surveyLayers = async (
 
   for (let i = 0; i < groups.length; i++) {
     const g = groups[i];
-    onProgress?.(`Layer lesen: ${shortLayerName(g.name)}`, i / groups.length);
+    onProgress?.(`Reading layer: ${shortLayerName(g.name)}`, i / groups.length);
     const img = await renderLayers(doc, page, allIds, new Set([g.id]), scale, page.rotate);
     const mask = maskFromImageData(img, INK_THRESHOLD);
     let ink = 0;
@@ -577,7 +577,7 @@ export const generateVisualPlan = async (
   const totalSteps = groups.size + MATERIALS.length;
   for (const g of groups.values()) {
     const label = MATERIALS.find(m => m.key === g.material)?.label ?? g.material;
-    onProgress?.(`Flächen erkennen: ${label}`, step++ / totalSteps);
+    onProgress?.(`Detecting areas: ${label}`, step++ / totalSteps);
     await yieldToBrowser();
     const img = await renderLayers(doc, page, allIds, g.ids, scale, rotation);
     const ink = maskFromImageData(img, INK_THRESHOLD);
@@ -661,17 +661,17 @@ export const generateVisualPlan = async (
   for (const wet of ['water', 'pool'] as MaterialKey[]) {
     const water = areas.get(wet);
     if (!water) continue;
-    for (const key of ['meadow', 'perennials', 'flowers', 'lawn'] as MaterialKey[]) {
+    for (const key of [...materialsIn('ground', 'planting', 'grasses').filter(k => k !== 'reeds')]) {
       const m = areas.get(key);
       if (m) subtract(m, water);
     }
   }
   // Planting beds inside paved areas: a paving outline also encloses the
   // beds, so the planting is cut out of the hard surfaces.
-  for (const green of ['perennials', 'flowers', 'hedge', 'taxus', 'meadow', 'reeds'] as MaterialKey[]) {
+  for (const green of [...materialsIn('planting', 'grasses', 'hedges'), 'meadow' as MaterialKey]) {
     const bed = areas.get(green);
     if (!bed) continue;
-    for (const hard of ['paving', 'slabs', 'pavers', 'stones', 'wood'] as MaterialKey[]) {
+    for (const hard of materialsIn('paving', 'wood', 'soil')) {
       const m = areas.get(hard);
       if (m) subtract(m, bed);
     }
@@ -831,7 +831,7 @@ export const generateVisualPlan = async (
   };
 
   for (const mat of MATERIALS) {
-    onProgress?.(`Textur auftragen: ${mat.label}`, step++ / totalSteps);
+    onProgress?.(`Applying texture: ${mat.label}`, step++ / totalSteps);
     await yieldToBrowser();
     if (mat.key === 'lawn') {
       const drawnLawn = areas.get('lawn');
@@ -879,6 +879,6 @@ export const generateVisualPlan = async (
     || (areas.has(key) && !isEmpty(areas.get(key)!))
     || (crowns.get(key)?.length ?? 0) > 0);
 
-  onProgress?.('Fertig', 1);
+  onProgress?.('Done', 1);
   return { canvas: result, materials, zoneAt };
 };

@@ -979,10 +979,10 @@ export const ProjectPlanUploader = forwardRef<ProjectPlanUploaderHandle, Project
             <button
               onClick={() => setShowVisualPlan(true)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs rounded-lg transition-colors"
-              title="Erstellt aus den CAD-Layern des PDFs einen texturierten Lageplan"
+              title="Creates a textured site plan from the PDF's CAD layers"
             >
               <Wand2 className="w-3.5 h-3.5" />
-              Visuellen Plan erstellen
+              Create visual plan
             </button>
             {!readOnly && (
               <button
