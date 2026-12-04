@@ -252,7 +252,7 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
   };
 
   const changeZone = (to: MaterialKey | 'none') => {
-    if (!selection || selection.zone.material === 'none' || to === selection.zone.material) return;
+    if (!selection || !selection.zone.editable || to === selection.zone.material) return;
     const { x, y, material } = selection.zone;
     applyZoneEdits([...zoneEdits, { x, y, from: material, to }]);
   };
@@ -428,7 +428,7 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
-                  {selection.zone.material === 'none' ? (
+                  {!selection.zone.editable ? (
                     <p className="text-gray-500">
                       Hier ist keine Fläche gezeichnet. Den Grund (Rasen oder neutral) oben im Fenster wählen.
                     </p>
