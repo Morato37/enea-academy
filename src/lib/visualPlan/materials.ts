@@ -6,16 +6,52 @@ export type MaterialKey =
   | 'water'
   | 'pool'
   | 'meadow'
+  | 'soil'
+  | 'bark'
+  | 'marl'
+  | 'sand'
   | 'reeds'
   | 'perennials'
   | 'flowers'
+  | 'hydrangeaGreen'
+  | 'hydrangeaPink'
+  | 'hydrangeaRed'
+  | 'hydrangeaMixed'
+  | 'hydrangeaLilac'
+  | 'roses'
+  | 'rhododendron'
+  | 'oleander'
+  | 'ferns'
+  | 'thymeBloom'
+  | 'thyme'
+  | 'groundcover'
+  | 'ivy'
+  | 'greenRoof'
+  | 'pennisetum'
+  | 'hakonechloa'
+  | 'miscanthus'
+  | 'calamagrostis'
   | 'paving'
+  | 'gravelWhite'
+  | 'gravelGrey'
+  | 'asphalt'
   | 'slabs'
+  | 'slabsLight'
   | 'pavers'
+  | 'wildStone'
+  | 'stonePaving'
+  | 'cobbles'
+  | 'polygonal'
+  | 'crazyPaving'
+  | 'limestone'
   | 'wood'
+  | 'woodGrey'
+  | 'woodLight'
+  | 'douglas'
   | 'stones'
   | 'hedge'
   | 'taxus'
+  | 'beech'
   | 'building'
   | 'treesExisting'
   | 'trees'
@@ -32,11 +68,34 @@ export type MaterialKey =
  */
 export type LayerMode = 'hatch' | 'outline' | 'small' | 'fill' | 'objects';
 
+/** Catalogue sections, in the order the material picker shows them. */
+export type MaterialGroup =
+  | 'ground' | 'water' | 'paving' | 'wood' | 'soil' | 'planting' | 'grasses' | 'hedges' | 'building' | 'plants' | 'lines';
+
+export const GROUP_LABELS: Record<MaterialGroup, string> = {
+  ground: 'Lawn & meadow',
+  water: 'Water',
+  paving: 'Paving & gravel',
+  wood: 'Decking',
+  soil: 'Soil & mulch',
+  planting: 'Planting',
+  grasses: 'Grasses',
+  hedges: 'Hedges',
+  building: 'Buildings',
+  plants: 'Trees & shrubs',
+  lines: 'Lines',
+};
+
 export interface MaterialDef {
   key: MaterialKey;
   label: string;
+  group: MaterialGroup;
   /** Swatch colour for the UI legend. */
   swatch: string;
+  /** Real-world width (metres) of one texture tile; default 4. */
+  tileM?: number;
+  /** Placeholder painter to use when the texture file is missing. */
+  fallback?: MaterialKey;
   /** Drop shadow towards bottom-right (sizes in PDF points). */
   shadow?: { offset: number; blur: number; alpha: number };
   /** Darken towards the edge, gives tree crowns volume (PDF points). */
@@ -50,51 +109,91 @@ export interface MaterialDef {
   defaultMode: LayerMode;
 }
 
+const HEDGE_LOOK = { shadow: { offset: 4, blur: 4, alpha: 0.35 }, edgeShade: { radius: 3, alpha: 0.25 } };
+const plant = (key: MaterialKey, label: string, swatch: string, group: MaterialGroup = 'planting', tileM = 4): MaterialDef =>
+  ({ key, label, group, swatch, tileM, variation: 0.06, fallback: 'perennials', defaultMode: 'hatch' });
+const hard = (key: MaterialKey, label: string, swatch: string, tileM: number, fallback: MaterialKey = 'paving', group: MaterialGroup = 'paving'): MaterialDef =>
+  ({ key, label, group, swatch, tileM, fallback, defaultMode: 'hatch' });
+
 /** Bottom-to-top paint order. */
 export const MATERIALS: MaterialDef[] = [
-  { key: 'lawn', breakRepeat: true, label: 'Rasen (Grundfläche)', swatch: '#86b25a', variation: 0.16, defaultMode: 'hatch' },
-  { key: 'water', breakRepeat: true, label: 'Wasser / See', swatch: '#bcd5e2', defaultMode: 'fill' },
+  { key: 'lawn', group: 'ground', breakRepeat: true, label: 'Lawn', swatch: '#86b25a', tileM: 12, variation: 0.16, defaultMode: 'hatch' },
+  { key: 'water', group: 'water', breakRepeat: true, label: 'Water / lake', swatch: '#bcd5e2', tileM: 15, defaultMode: 'fill' },
   {
-    key: 'pool', breakRepeat: true, label: 'Pool', swatch: '#a8d2e4', defaultMode: 'outline',
+    key: 'pool', group: 'water', breakRepeat: true, label: 'Pool', swatch: '#a8d2e4', tileM: 5, fallback: 'water', defaultMode: 'outline',
     edgeShade: { radius: 4, alpha: 0.45, color: [40, 70, 85] },
   },
-  { key: 'meadow', breakRepeat: true, label: 'Blumenwiese', swatch: '#9cc46a', variation: 0.1, defaultMode: 'hatch' },
-  { key: 'reeds', label: 'Schilf', swatch: '#9aa86a', defaultMode: 'outline' },
-  { key: 'perennials', label: 'Stauden & Gräser', swatch: '#6e9650', variation: 0.08, defaultMode: 'hatch' },
-  { key: 'flowers', label: 'Blühstauden (Blumenhecke)', swatch: '#8fa874', variation: 0.06, defaultMode: 'hatch' },
-  { key: 'paving', breakRepeat: true, label: 'Pflästerung', swatch: '#a5a39d', defaultMode: 'hatch' },
-  { key: 'slabs', label: 'Plattenbelag', swatch: '#d8d6d0', defaultMode: 'hatch' },
-  { key: 'pavers', label: 'Steinplatten im Verband', swatch: '#e9e9e7', defaultMode: 'hatch' },
-  { key: 'wood', label: 'Holzdeck', swatch: '#b08a62', defaultMode: 'outline' },
-  { key: 'stones', label: 'Trittplatten / Naturstein', swatch: '#ebe9e3', defaultMode: 'small' },
+  { key: 'meadow', group: 'ground', breakRepeat: true, label: 'Wildflower meadow', swatch: '#9cc46a', tileM: 7, variation: 0.1, defaultMode: 'hatch' },
+  hard('soil', 'Soil', '#7a6e66', 4, 'paving', 'soil'),
+  hard('bark', 'Bark mulch', '#6b6259', 3, 'paving', 'soil'),
+  hard('marl', 'Marl / hoggin', '#8c7a6e', 4, 'paving', 'soil'),
+  hard('sand', 'Sand', '#d6c4a0', 4, 'paving', 'soil'),
+  { key: 'reeds', group: 'planting', label: 'Reeds', swatch: '#9aa86a', tileM: 4, defaultMode: 'outline' },
+  { key: 'perennials', group: 'planting', label: 'Perennials & grasses', swatch: '#6e9650', tileM: 4, variation: 0.08, defaultMode: 'hatch' },
+  { key: 'flowers', group: 'planting', label: 'Flowering perennials', swatch: '#8fa874', tileM: 10, variation: 0.06, fallback: 'perennials', defaultMode: 'hatch' },
+  plant('hydrangeaGreen', 'Hydrangea (foliage)', '#8cc05a'),
+  plant('hydrangeaPink', 'Hydrangea, pink', '#c070c8'),
+  plant('hydrangeaRed', 'Hydrangea, red', '#b04a80'),
+  plant('hydrangeaMixed', 'Hydrangea, mixed', '#6f8a5c'),
+  plant('hydrangeaLilac', 'Hydrangea, lilac', '#a08aa0'),
+  plant('roses', 'Roses, white', '#8aa878'),
+  plant('rhododendron', 'Rhododendron', '#b05a70'),
+  plant('oleander', 'Oleander', '#8a8a78'),
+  plant('ferns', 'Ferns', '#6e9a3c', 'planting', 3),
+  plant('thymeBloom', 'Thyme, flowering', '#7a4ac0', 'planting', 3),
+  plant('thyme', 'Thyme', '#8a7a78', 'planting', 3),
+  plant('groundcover', 'Ground cover, mixed', '#3e7a30'),
+  plant('ivy', 'Ivy / dark ground cover', '#3a5028'),
+  plant('greenRoof', 'Green roof / sedum', '#86a860'),
+  plant('pennisetum', 'Pennisetum', '#5a9a30', 'grasses'),
+  plant('hakonechloa', 'Hakonechloa', '#6ab030', 'grasses'),
+  plant('miscanthus', 'Miscanthus / Stipa', '#7ab040', 'grasses'),
+  plant('calamagrostis', 'Calamagrostis', '#9aba78', 'grasses'),
+  { key: 'paving', group: 'paving', breakRepeat: true, label: 'Gravel, light grey', swatch: '#a5a39d', tileM: 3, defaultMode: 'hatch' },
+  hard('gravelWhite', 'Gravel, white', '#e2e0da', 2),
+  hard('gravelGrey', 'Gravel, grey', '#a8a6a0', 3),
+  hard('asphalt', 'Asphalt', '#c8d4cc', 4),
+  { key: 'slabs', group: 'paving', label: 'Stone slabs', swatch: '#d8d6d0', tileM: 3, defaultMode: 'hatch' },
+  hard('slabsLight', 'Concrete slabs, light', '#dfe8ee', 4, 'slabs'),
+  { key: 'pavers', group: 'paving', label: 'Stone pavers, stretcher bond', swatch: '#e9e9e7', tileM: 3.56, fallback: 'slabs', defaultMode: 'hatch' },
+  hard('wildStone', 'Natural stone setts', '#9aa6aa', 3),
+  hard('stonePaving', 'Stone paving', '#9aa4a8', 3),
+  hard('cobbles', 'Cobblestones', '#9a9a98', 3),
+  hard('polygonal', 'Crazy paving, grey', '#9eb0b0', 4, 'slabs'),
+  hard('crazyPaving', 'Crazy paving, concrete', '#cfcfcc', 1.05, 'slabs'),
+  hard('limestone', 'Limestone slabs', '#ddd6cc', 2.58, 'slabs'),
+  { key: 'wood', group: 'wood', label: 'Wood deck', swatch: '#b08a62', tileM: 2.5, defaultMode: 'outline' },
+  hard('woodGrey', 'Wood deck, grey', '#a8a098', 3, 'wood', 'wood'),
+  hard('woodLight', 'Wood deck, light', '#b8a48c', 3, 'wood', 'wood'),
+  hard('douglas', 'Douglas fir boards', '#e4dccf', 0.84, 'wood', 'wood'),
+  { key: 'stones', group: 'paving', label: 'Stepping stones / natural stone', swatch: '#ebe9e3', tileM: 3, defaultMode: 'small' },
+  { key: 'hedge', group: 'hedges', label: 'Hedge', swatch: '#3f6a2e', tileM: 3, defaultMode: 'hatch', ...HEDGE_LOOK },
+  { key: 'taxus', group: 'hedges', label: 'Yew hedge (Taxus)', swatch: '#2f6a1e', tileM: 3, fallback: 'hedge', defaultMode: 'hatch', ...HEDGE_LOOK },
+  { key: 'beech', group: 'hedges', label: 'Beech hedge (Fagus)', swatch: '#3a8a20', tileM: 3, fallback: 'hedge', defaultMode: 'hatch', ...HEDGE_LOOK },
   {
-    key: 'hedge', label: 'Hecken', swatch: '#3f6a2e', defaultMode: 'hatch',
-    shadow: { offset: 4, blur: 4, alpha: 0.35 }, edgeShade: { radius: 3, alpha: 0.25 },
-  },
-  {
-    key: 'taxus', label: 'Eibenhecke (Taxus)', swatch: '#2f6a1e', defaultMode: 'hatch',
-    shadow: { offset: 4, blur: 4, alpha: 0.35 }, edgeShade: { radius: 3, alpha: 0.25 },
-  },
-  {
-    key: 'building', label: 'Gebäude', swatch: '#f6f6f3', defaultMode: 'outline',
+    key: 'building', group: 'building', label: 'Building', swatch: '#f6f6f3', defaultMode: 'outline',
     shadow: { offset: 6, blur: 5, alpha: 0.3 }, keepLines: 0.45,
   },
   {
-    key: 'treesExisting', label: 'Bäume (Bestand)', swatch: '#6f8f55', defaultMode: 'objects',
+    key: 'treesExisting', group: 'plants', label: 'Trees (existing)', swatch: '#6f8f55', defaultMode: 'objects',
     shadow: { offset: 7, blur: 6, alpha: 0.4 }, edgeShade: { radius: 6, alpha: 0.35 },
   },
   {
-    key: 'shrubs', label: 'Sträucher', swatch: '#4f7a3a', defaultMode: 'objects',
+    key: 'shrubs', group: 'plants', label: 'Shrubs', swatch: '#4f7a3a', defaultMode: 'objects',
     shadow: { offset: 4, blur: 4, alpha: 0.35 }, edgeShade: { radius: 3, alpha: 0.3 },
   },
   {
-    key: 'trees', label: 'Bäume (neu)', swatch: '#5d8a3e', defaultMode: 'objects',
+    key: 'trees', group: 'plants', label: 'Trees (new)', swatch: '#5d8a3e', defaultMode: 'objects',
     shadow: { offset: 7, blur: 6, alpha: 0.4 }, edgeShade: { radius: 6, alpha: 0.35 },
   },
-  { key: 'lines', label: 'Linien (Mauern, Kanten)', swatch: '#6b6b66', defaultMode: 'fill' },
+  { key: 'lines', group: 'lines', label: 'Lines (walls, edges)', swatch: '#6b6b66', defaultMode: 'fill' },
 ];
 
 export const MATERIAL_BY_KEY = new Map(MATERIALS.map(m => [m.key, m]));
+
+/** Keys of all materials in a catalogue section. */
+export const materialsIn = (...groups: MaterialGroup[]): MaterialKey[] =>
+  MATERIALS.filter(m => groups.includes(m.group)).map(m => m.key);
 
 export interface LayerAssignment {
   material: MaterialKey | 'ignore';
@@ -117,6 +216,8 @@ const RULES: LayerRule[] = [
   { match: /^\d{3}\.\d{1,3}_L_SPE_/i, material: 'trees', mode: 'objects' },
   { match: /^\d{3}\.\d{1,3}_L_PLE_|^\d{3}\.\d{1,3}_L_exist\w* trees/i, material: 'treesExisting', mode: 'objects' },
   { match: /^\d{3}\.\d{1,3}_L_(SHR|EXI)_.*(ball|kugel|buxus)/i, material: 'shrubs', mode: 'objects' },
+  { match: /^\d{3}\.\d{1,3}_L_(SHR|EXI)_.*(fagus|buche).*_H$/i, material: 'beech', mode: 'hatch' },
+    { match: /^\d{3}\.\d{1,3}_L_(SHR|EXI)_.*(fagus|buche)/i, material: 'beech', mode: 'outline' },
   { match: /^\d{3}\.\d{1,3}_L_(SHR|EXI)_.*(taxus|eibe).*_H$/i, material: 'taxus', mode: 'hatch' },
   { match: /^\d{3}\.\d{1,3}_L_(SHR|EXI)_.*(taxus|eibe)/i, material: 'taxus', mode: 'outline' },
   { match: /^\d{3}\.\d{1,3}_L_(SHR|EXI)_.*hedge.*_H$|^\d{3}\.\d{1,3}_L_BAM_.*_H$/i, material: 'hedge', mode: 'hatch' },
@@ -156,6 +257,7 @@ const RULES: LayerRule[] = [
   { match: /schilf/i, material: 'reeds', mode: 'outline' },
   { match: /patt-shar/i, material: 'hedge', mode: 'hatch' },
   { match: /eibenhecke|taxus.?(hecke|hedge)|(hecke|hedge).?taxus/i, material: 'taxus', mode: 'outline' },
+  { match: /buchenhecke|fagus.?(hecke|hedge)|(hecke|hedge).?fagus/i, material: 'beech', mode: 'outline' },
   { match: /hecke|hedge|siepe|shar-brdr/i, material: 'hedge', mode: 'outline' },
   { match: /patt-grnd/i, material: 'perennials', mode: 'hatch' },
   { match: /grnd-edge|stauden|gr[äa]ser|hortensie|beet/i, material: 'perennials', mode: 'outline' },

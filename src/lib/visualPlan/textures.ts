@@ -5,7 +5,7 @@
 // so the Enea texture library can simply be dropped in there. If no image is
 // found, a procedural placeholder tile is generated.
 
-import type { MaterialKey } from './materials';
+import { MATERIAL_BY_KEY, type MaterialKey } from './materials';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -82,7 +82,10 @@ const treeFoliage: Painter = (ctx, s, u, r) => {
   foliage(ctx, s, u, r, 900, 1, 2.5, ['#7fae58', '#8dbb63', '#9cc670'], 0.55);
 };
 
-const PAINTERS: Record<Exclude<MaterialKey, 'lines'>, Painter> = {
+type PaintedKey = 'lawn' | 'water' | 'meadow' | 'reeds' | 'perennials' | 'paving' | 'slabs' | 'wood' | 'stones' | 'hedge'
+  | 'building' | 'trees' | 'treesExisting' | 'shrubs';
+
+const PAINTERS: Record<PaintedKey, Painter> = {
   lawn: (ctx, s, u, r) => {
     ctx.fillStyle = '#84b058';
     ctx.fillRect(0, 0, s, s);
@@ -194,11 +197,14 @@ const PAINTERS: Record<Exclude<MaterialKey, 'lines'>, Painter> = {
     ctx.fillStyle = '#f7f7f4';
     ctx.fillRect(0, 0, s, s);
   },
-  // Fallbacks when the Enea texture file is missing.
-  pool: (...args) => PAINTERS.water(...args),
-  flowers: (...args) => PAINTERS.perennials(...args),
-  pavers: (...args) => PAINTERS.slabs(...args),
-  taxus: (...args) => PAINTERS.hedge(...args),
+};
+
+/** Placeholder painter: the material's own, else its fallback's, else perennials. */
+const painterFor = (key: MaterialKey): Painter => {
+  const own = PAINTERS[key as PaintedKey];
+  if (own) return own;
+  const fallback = MATERIAL_BY_KEY.get(key)?.fallback;
+  return (fallback && PAINTERS[fallback as PaintedKey]) || PAINTERS.perennials;
 };
 
 const imageCache = new Map<string, Promise<HTMLImageElement | null>>();
@@ -221,26 +227,11 @@ export const loadCustomTexture = (key: MaterialKey): Promise<HTMLImageElement | 
 };
 
 /**
- * Real-world size (metres) one tile of an Enea texture covers. Kept a bit
- * larger than nature where the detail would otherwise vanish on the plan.
+ * Real-world size (metres) one tile of an Enea texture covers (`tileM` in
+ * materials.ts). Kept a bit larger than nature where the detail would
+ * otherwise vanish on the plan.
  */
-const TILE_METERS: Partial<Record<MaterialKey, number>> = {
-  lawn: 12,
-  meadow: 7,
-  perennials: 4,
-  reeds: 4,
-  hedge: 3,
-  paving: 3,
-  slabs: 3,
-  stones: 3,
-  wood: 2.5,
-  water: 15,
-  pool: 5,
-  flowers: 10,
-  // 2 × 2 repeats of a 1.779 m wide stretcher-bond block (≈ 0.44 m blocks)
-  pavers: 3.56,
-  taxus: 3,
-};
+const tileMeters = (key: MaterialKey): number => MATERIAL_BY_KEY.get(key)?.tileM ?? 4;
 const MIN_TILE_PX = 48;
 
 /** Scales an image to an exact tile size, halving step by step for quality. */
@@ -284,7 +275,7 @@ export const createTextureTile = async (
     // Width = real-world size; height keeps the image's aspect ratio
     // (stretcher-bond textures are not square).
     const aspect = custom.naturalHeight / Math.max(1, custom.naturalWidth);
-    const width = Math.max(MIN_TILE_PX, Math.round((TILE_METERS[key] ?? 4) * pxPerMeter));
+    const width = Math.max(MIN_TILE_PX, Math.round(tileMeters(key) * pxPerMeter));
     const height = Math.max(1, Math.round(width * aspect));
     return { tile: resampleTile(custom, width, height), scale: 1, custom: true };
   }
@@ -293,6 +284,6 @@ export const createTextureTile = async (
   c.width = size;
   c.height = size;
   const ctx = c.getContext('2d')!;
-  PAINTERS[key](ctx, size, unit, rng(key.length * 7919 + key.charCodeAt(0)));
+  painterFor(key)(ctx, size, unit, rng(key.length * 7919 + key.charCodeAt(0)));
   return { tile: c, scale: 1, custom: false };
 };

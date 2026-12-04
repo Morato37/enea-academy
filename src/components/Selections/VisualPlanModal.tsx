@@ -10,7 +10,8 @@ import {
   generateVisualPlan, loadZoneEdits, saveZoneEdits, surveyLayers,
 } from '../../lib/visualPlan/generate';
 import {
-  LayerAssignment, LayerMode, MATERIALS, MATERIAL_BY_KEY, MaterialKey, defaultAssignment, loadOverrides, saveOverrides,
+  GROUP_LABELS, LayerAssignment, LayerMode, MATERIALS, MATERIAL_BY_KEY, MaterialGroup, MaterialKey, defaultAssignment, loadOverrides,
+  saveOverrides,
 } from '../../lib/visualPlan/materials';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -22,17 +23,17 @@ interface VisualPlanModalProps {
 }
 
 const QUALITY: { key: string; label: string; scale: number }[] = [
-  { key: 'preview', label: 'Vorschau', scale: 0.35 },
+  { key: 'preview', label: 'Preview', scale: 0.35 },
   { key: 'standard', label: 'Standard', scale: 0.6 },
-  { key: 'high', label: 'Hoch (Druck)', scale: 1.0 },
+  { key: 'high', label: 'High (print)', scale: 1.0 },
 ];
 
 const MODE_LABELS: Record<LayerMode, string> = {
-  hatch: 'Schraffur',
-  outline: 'Umriss füllen',
-  small: 'Kleine Umrisse',
-  fill: 'Wie gezeichnet',
-  objects: 'Einzelne Kronen',
+  hatch: 'Hatch',
+  outline: 'Fill outline',
+  small: 'Small outlines',
+  fill: 'As drawn',
+  objects: 'Single crowns',
 };
 
 const PLAN_SCALES = [100, 200, 250, 500, 1000];
@@ -46,15 +47,25 @@ interface RenderSettings {
 }
 
 const GROUNDS: { key: GroundMode; label: string; title: string }[] = [
-  { key: 'auto', label: 'Grund: automatisch', title: 'Rasen als Grund, ausser der Plan zeichnet seine Rasenflächen selbst ein' },
-  { key: 'lawn', label: 'Grund: Rasen', title: 'Alles, was nicht gezeichnet ist, wird Rasen' },
-  { key: 'neutral', label: 'Grund: neutral', title: 'Nur gezeichnete Flächen bekommen eine Textur, der Rest bleibt hell' },
+  { key: 'auto', label: 'Ground: auto', title: 'Lawn as ground, unless the plan draws its lawn areas itself' },
+  { key: 'lawn', label: 'Ground: lawn', title: 'Everything that is not drawn becomes lawn' },
+  { key: 'neutral', label: 'Ground: neutral', title: 'Only drawn areas get a texture, the rest stays light' },
 ];
 
 type Phase = 'loading' | 'survey' | 'generating' | 'done' | 'error';
 
 const materialLabel = (key: MaterialKey | 'none') =>
-  key === 'none' ? 'Keine Fläche (Grund)' : MATERIAL_BY_KEY.get(key)?.label ?? key;
+  key === 'none' ? 'No area (ground)' : MATERIAL_BY_KEY.get(key)?.label ?? key;
+
+const thumbUrl = (key: MaterialKey) => `${import.meta.env.BASE_URL ?? '/'}visual-plan/textures/thumbs/${key}.jpg`;
+
+/** Materials by catalogue section, in paint order within a section. */
+const groupMaterials = (keys: MaterialKey[]) =>
+  (Object.keys(GROUP_LABELS) as MaterialGroup[])
+    .map(group => [group, MATERIALS.filter(m => m.group === group && keys.includes(m.key))] as const)
+    .filter(([, mats]) => mats.length > 0);
+const MATERIAL_GROUPS = groupMaterials(MATERIALS.map(m => m.key));
+const PICKER_GROUPS = groupMaterials(EDITABLE_MATERIALS);
 
 /** A clicked area and where the click was, in % of the image. */
 interface Selection {
@@ -66,7 +77,7 @@ interface Selection {
 
 export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planName, onClose }) => {
   const [phase, setPhase] = useState<Phase>('loading');
-  const [progress, setProgress] = useState<{ message: string; fraction: number }>({ message: 'PDF laden…', fraction: 0 });
+  const [progress, setProgress] = useState<{ message: string; fraction: number }>({ message: 'Loading PDF…', fraction: 0 });
   const [error, setError] = useState('');
   const [layers, setLayers] = useState<PlanLayer[]>([]);
   const [overrides, setOverrides] = useState<Record<string, LayerAssignment>>(() => loadOverrides());
@@ -121,7 +132,7 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
     } catch (e: unknown) {
       if (!mountedRef.current || run !== runRef.current) return;
       console.error('Visual plan generation failed:', e);
-      setError(e instanceof Error ? e.message : 'Der visuelle Plan konnte nicht erstellt werden.');
+      setError(e instanceof Error ? e.message : 'The visual plan could not be created.');
       setPhase('error');
     }
   }, []);
@@ -142,7 +153,7 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
         });
         if (cancelled) return;
         if (found.length === 0) {
-          setError('Dieses PDF enthält keine Layer. Bitte den Plan in AutoCAD mit Layer-Informationen als PDF plotten.');
+          setError('This PDF has no layers. Please plot the plan from AutoCAD as a PDF with layer information.');
           setPhase('error');
           return;
         }
@@ -154,7 +165,7 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
       } catch (e: unknown) {
         if (cancelled) return;
         console.error('Visual plan: PDF could not be read', e);
-        setError('Das PDF konnte nicht gelesen werden.');
+        setError('The PDF could not be read.');
         setPhase('error');
       }
     })();
@@ -297,8 +308,8 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
       <div className="flex items-center justify-between px-5 py-3 bg-white border-b border-gray-200 shrink-0 flex-wrap gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <Wand2 className="w-5 h-5 text-emerald-600 shrink-0" />
-          <h3 className="text-sm font-semibold text-gray-800 truncate">Visueller Plan – {planName}</h3>
-          <span className="text-[10px] uppercase tracking-wide bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded">Prototyp</span>
+          <h3 className="text-sm font-semibold text-gray-800 truncate">Visual plan – {planName}</h3>
+          <span className="text-[10px] uppercase tracking-wide bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded">Prototype</span>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <select
@@ -306,7 +317,7 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
             onChange={e => changeQuality(e.target.value)}
             disabled={busy}
             className="text-xs px-2 py-1.5 border border-gray-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-emerald-400 disabled:opacity-50"
-            title="Auflösung"
+            title="Resolution"
           >
             {QUALITY.map(q => <option key={q.key} value={q.key}>{q.label}</option>)}
           </select>
@@ -315,7 +326,7 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
             onChange={e => changePlanScale(Number(e.target.value))}
             disabled={busy}
             className="text-xs px-2 py-1.5 border border-gray-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-emerald-400 disabled:opacity-50"
-            title="Massstab des Plans (bestimmt die Grösse der Texturen)"
+            title="Plan scale (sets the size of the textures)"
           >
             {[...new Set([...PLAN_SCALES, planScale])].sort((a, b) => a - b).map(v => (
               <option key={v} value={v}>1:{v}</option>
@@ -330,7 +341,7 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
           >
             {GROUNDS.map(g => <option key={g.key} value={g.key} title={g.title}>{g.label}</option>)}
           </select>
-          <label className="inline-flex items-center gap-1.5 px-2 py-1.5 text-xs text-gray-700 cursor-pointer select-none" title="Rote und blühende Bäume zwischen die neuen Bäume mischen">
+          <label className="inline-flex items-center gap-1.5 px-2 py-1.5 text-xs text-gray-700 cursor-pointer select-none" title="Mix red and flowering trees in among the new trees">
             <input
               type="checkbox"
               checked={accents}
@@ -338,16 +349,16 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
               disabled={busy}
               className="accent-emerald-600"
             />
-            Akzentbäume
+            Accent trees
           </label>
           <button
             onClick={rotate}
             disabled={busy}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs rounded-lg transition-colors disabled:opacity-50"
-            title="Um 90° drehen"
+            title="Rotate by 90°"
           >
             <RotateCw className="w-3.5 h-3.5" />
-            Drehen
+            Rotate
           </button>
           <button
             onClick={() => setShowMapping(v => !v)}
@@ -356,7 +367,7 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
-            Layer-Zuordnung
+            Layer mapping
           </button>
           {dirty && (
             <button
@@ -365,7 +376,7 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs rounded-lg transition-colors disabled:opacity-50"
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              Neu erzeugen
+              Regenerate
             </button>
           )}
           <button
@@ -374,12 +385,12 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
             className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-cyan-600 hover:bg-cyan-700 text-white text-xs rounded-lg transition-colors disabled:opacity-50"
           >
             <Download className="w-3.5 h-3.5" />
-            PNG herunterladen
+            Download PNG
           </button>
           <button
             onClick={onClose}
             className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors"
-            title="Schliessen"
+            title="Close"
           >
             <X className="w-5 h-5" />
           </button>
@@ -393,10 +404,10 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
             <div className="relative max-w-full max-h-full flex">
               <img
                 src={imageUrl}
-                alt={`Visueller Plan ${planName}`}
+                alt={`Visual plan ${planName}`}
                 onClick={pickZone}
                 className={`max-w-full max-h-[calc(100vh-7rem)] object-contain rounded-lg shadow-2xl transition-opacity ${busy ? 'opacity-40' : 'cursor-crosshair'}`}
-                title="Auf eine Fläche klicken, um ihr Material zu ändern"
+                title="Click an area to change its material"
               />
               {selection?.highlightUrl && (
                 <img
@@ -407,44 +418,64 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
               )}
               {selection && (
                 <div
-                  className="absolute z-10 bg-white rounded-lg shadow-xl border border-gray-200 p-3 w-60 text-xs"
+                  className="absolute z-10 bg-white rounded-lg shadow-xl border border-gray-200 p-3 w-80 text-xs"
                   style={{
-                    left: `${Math.min(selection.left, 70)}%`,
-                    top: `${Math.min(selection.top, 75)}%`,
+                    left: `${Math.min(selection.left, 62)}%`,
+                    top: `${Math.min(selection.top, 45)}%`,
                     transform: 'translate(8px, 8px)',
                   }}
                   onClick={e => e.stopPropagation()}
                 >
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <div>
-                      <div className="text-[10px] uppercase tracking-wide text-gray-400">Fläche</div>
+                      <div className="text-[10px] uppercase tracking-wide text-gray-400">Area</div>
                       <div className="font-medium text-gray-800">{materialLabel(selection.zone.material)}</div>
                     </div>
                     <button
                       onClick={() => setSelection(null)}
                       className="p-0.5 rounded hover:bg-gray-100 text-gray-400 hover:text-gray-600"
-                      title="Schliessen"
+                      title="Close"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                   {!selection.zone.editable ? (
                     <p className="text-gray-500">
-                      Hier ist keine Fläche gezeichnet. Den Grund (Rasen oder neutral) oben im Fenster wählen.
+                      No area is drawn here. Choose the ground (lawn or neutral) at the top of the window.
                     </p>
                   ) : (
-                    <label className="block">
-                      <span className="text-gray-500">Ändern in</span>
-                      <select
-                        autoFocus
-                        value={selection.zone.material}
-                        onChange={e => changeZone(e.target.value as MaterialKey | 'none')}
-                        className="mt-1 w-full text-xs px-1.5 py-1 border border-gray-200 rounded bg-white focus:outline-none focus:ring-1 focus:ring-emerald-400"
+                    <div className="max-h-80 overflow-y-auto -mx-1 px-1">
+                      <div className="text-gray-500 mb-1">Change to</div>
+                      {PICKER_GROUPS.map(([group, mats]) => (
+                        <div key={group} className="mb-2">
+                          <div className="text-[10px] uppercase tracking-wide text-gray-400 mb-1">{GROUP_LABELS[group]}</div>
+                          <div className="grid grid-cols-4 gap-1.5">
+                            {mats.map(m => (
+                              <button
+                                key={m.key}
+                                onClick={() => changeZone(m.key)}
+                                className={`group text-left rounded-md p-0.5 border transition-colors ${
+                                  m.key === selection.zone.material ? 'border-emerald-500 bg-emerald-50' : 'border-transparent hover:border-gray-300'
+                                }`}
+                                title={m.label}
+                              >
+                                <span
+                                  className="block w-full aspect-square rounded bg-cover bg-center"
+                                  style={{ backgroundColor: m.swatch, backgroundImage: `url(${thumbUrl(m.key)})` }}
+                                />
+                                <span className="block mt-0.5 text-[10px] leading-tight text-gray-600 line-clamp-2">{m.label}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                      <button
+                        onClick={() => changeZone('none')}
+                        className="w-full mt-1 px-2 py-1.5 rounded-md border border-dashed border-gray-300 text-gray-600 hover:bg-gray-50"
                       >
-                        {EDITABLE_MATERIALS.map(k => <option key={k} value={k}>{materialLabel(k)}</option>)}
-                        <option value="none">{materialLabel('none')}</option>
-                      </select>
-                    </label>
+                        {materialLabel('none')}
+                      </button>
+                    </div>
                   )}
                 </div>
               )}
@@ -456,7 +487,7 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
                 <div className="flex items-center gap-2 mb-3">
                   <Loader2 className="w-4 h-4 text-emerald-600 animate-spin" />
                   <p className="text-sm font-medium text-gray-800">
-                    {phase === 'generating' ? 'Visuellen Plan erstellen…' : 'Plan analysieren…'}
+                    {phase === 'generating' ? 'Creating visual plan…' : 'Analysing plan…'}
                   </p>
                 </div>
                 <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
@@ -482,7 +513,7 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
         {/* Side panel: legend + layer mapping */}
         <aside className="w-80 shrink-0 bg-white border-l border-gray-200 overflow-y-auto hidden md:block">
           <div className="p-4 border-b border-gray-100">
-            <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Texturen</h4>
+            <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Textures</h4>
             <ul className="space-y-1.5">
               {usedMaterials.map(m => (
                 <li key={m.key} className="flex items-center gap-2 text-xs text-gray-700">
@@ -496,10 +527,10 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
           <div className="p-4 border-b border-gray-100">
             <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2 flex items-center gap-1.5">
               <MousePointerClick className="w-3.5 h-3.5" />
-              Flächen bearbeiten
+              Edit areas
             </h4>
             <p className="text-[11px] text-gray-400">
-              Auf eine Fläche im Plan klicken und ein anderes Material wählen. Gilt nur für diesen Plan.
+              Click an area on the plan and choose another material. Applies to this plan only.
             </p>
             {zoneEdits.length > 0 && (
               <>
@@ -513,7 +544,7 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
                         onClick={() => applyZoneEdits(zoneEdits.filter((_, j) => j !== i))}
                         disabled={busy}
                         className="p-0.5 rounded text-gray-400 hover:text-gray-700 hover:bg-gray-100 disabled:opacity-50"
-                        title="Änderung entfernen"
+                        title="Remove change"
                       >
                         <X className="w-3 h-3" />
                       </button>
@@ -527,7 +558,7 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
                     className="inline-flex items-center gap-1 text-[11px] text-gray-500 hover:text-gray-800 disabled:opacity-50"
                   >
                     <Undo2 className="w-3 h-3" />
-                    Rückgängig
+                    Undo
                   </button>
                   <button
                     onClick={() => applyZoneEdits([])}
@@ -535,7 +566,7 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
                     className="inline-flex items-center gap-1 text-[11px] text-gray-500 hover:text-gray-800 disabled:opacity-50"
                   >
                     <RotateCcw className="w-3 h-3" />
-                    Alle zurücksetzen
+                    Reset all
                   </button>
                 </div>
               </>
@@ -545,18 +576,18 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
           {showMapping && (
             <div className="p-4">
               <div className="flex items-center justify-between mb-2">
-                <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wide">CAD-Layer → Textur</h4>
+                <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wide">CAD layer → texture</h4>
                 <button
                   onClick={resetMapping}
                   className="inline-flex items-center gap-1 text-[11px] text-gray-400 hover:text-gray-700"
-                  title="Eigene Zuordnungen verwerfen"
+                  title="Discard your own mappings"
                 >
                   <RotateCcw className="w-3 h-3" />
-                  Standard
+                  Defaults
                 </button>
               </div>
               <p className="text-[11px] text-gray-400 mb-3">
-                Änderungen werden in diesem Browser gespeichert und gelten für alle Pläne mit denselben Layernamen.
+                Changes are saved in this browser and apply to all plans with the same layer names.
               </p>
               <ul className="space-y-2">
                 {visibleLayers.map(l => (
@@ -568,15 +599,19 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
                         onChange={e => updateAssignment(l, { material: e.target.value as MaterialKey | 'ignore' })}
                         className="flex-1 min-w-0 text-[11px] px-1.5 py-1 border border-gray-200 rounded bg-white"
                       >
-                        <option value="ignore">– ignorieren –</option>
-                        {MATERIALS.map(m => <option key={m.key} value={m.key}>{m.label}</option>)}
+                        <option value="ignore">– ignore –</option>
+                        {MATERIAL_GROUPS.map(([group, mats]) => (
+                          <optgroup key={group} label={GROUP_LABELS[group]}>
+                            {mats.map(m => <option key={m.key} value={m.key}>{m.label}</option>)}
+                          </optgroup>
+                        ))}
                       </select>
                       {l.assignment.material !== 'ignore' && l.assignment.material !== 'lines' && (
                         <select
                           value={l.assignment.mode}
                           onChange={e => updateAssignment(l, { mode: e.target.value as LayerMode })}
                           className="w-28 text-[11px] px-1.5 py-1 border border-gray-200 rounded bg-white"
-                          title="Wie aus der Zeichnung eine Fläche wird"
+                          title="How the drawing becomes an area"
                         >
                           {(Object.keys(MODE_LABELS) as LayerMode[]).map(k => (
                             <option key={k} value={k}>{MODE_LABELS[k]}</option>
@@ -591,8 +626,8 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
           )}
 
           <div className="p-4 text-[11px] text-gray-400 border-t border-gray-100">
-            Texturen und Bäume aus den Enea Adobe-Bibliotheken (Textures 1, Trees Plan 1,
-            Perennials &amp; Grasses Plan 1). Austauschen unter
+            Textures and trees from the Enea Adobe libraries (Textures 1, Trees Plan 1,
+            Perennials &amp; Grasses Plan 1). Replace them under
             <code className="mx-1 text-gray-500">public/visual-plan/</code>.
           </div>
         </aside>
