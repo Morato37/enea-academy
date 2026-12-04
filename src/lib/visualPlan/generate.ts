@@ -28,6 +28,10 @@ export interface PlanLayer {
 }
 
 export type Rotation = 0 | 90 | 180 | 270;
+export type GroundMode = 'auto' | 'lawn' | 'neutral';
+
+/** Colour of the ground outside the designed areas (neutral mode). */
+const NEUTRAL_GROUND = '#e6e4da';
 
 export interface GenerateOptions {
   /** Pixels per PDF point. 0.6 ≈ 2000 px on the long side of an A0 sheet. */
@@ -37,6 +41,11 @@ export interface GenerateOptions {
   planScale: number;
   /** Mix red / flowering accent trees in among the new trees. */
   accents: boolean;
+  /**
+   * What the undrawn ground shows. 'auto': lawn, unless the plan draws its
+   * lawn areas itself – then the rest is neutral surroundings.
+   */
+  ground?: GroundMode;
   onProgress?: (message: string, fraction: number) => void;
 }
 
@@ -319,30 +328,40 @@ export const surveyLayers = async (
   return layers;
 };
 
+/**
+ * Hatch → solid area. Sparse hatches (dots, wide crosses) stay full of gaps
+ * with the fine closing; where the fine result covers little of what a
+ * coarse closing finds, the coarse region is taken instead.
+ */
+const hatchArea = (ink: Mask, scale: number): Mask => {
+  const fine = fillHoles(close(ink, Math.max(1, HATCH_CLOSE_PT * scale)), (HATCH_HOLE_PT * scale) ** 2);
+  const coarse = fillHoles(close(ink, Math.max(2, HATCH_SPARSE_PT * scale)), (2 * HATCH_HOLE_PT * scale) ** 2);
+  const { labels, sizes } = labelComponents(coarse);
+  const covered = new Int32Array(sizes.length);
+  for (let p = 0; p < labels.length; p++) if (labels[p] && fine.data[p]) covered[labels[p]]++;
+  for (let p = 0; p < labels.length; p++) {
+    const l = labels[p];
+    if (l && covered[l] < 0.55 * sizes[l]) fine.data[p] = 255;
+  }
+  return fine;
+};
+
 const areaFromInk = (ink: Mask, mode: LayerMode, scale: number): Mask => {
   switch (mode) {
     case 'fill':
       return ink;
-    case 'outline':
-      return fillOutlines(ink, 1);
+    case 'outline': {
+      // Outline layers often carry their hatch too (no separate "_H" layer),
+      // and an area is not always closed by its own outline.
+      const area = fillOutlines(ink, 1);
+      union(area, hatchArea(ink, scale));
+      return area;
+    }
     case 'small':
       return fillHoles(ink, (STONE_MAX_PT * scale) ** 2);
     case 'hatch':
-    default: {
-      const fine = fillHoles(close(ink, Math.max(1, HATCH_CLOSE_PT * scale)), (HATCH_HOLE_PT * scale) ** 2);
-      // Sparse hatches (dots, wide crosses) stay full of gaps with the fine
-      // closing. Where the fine result covers little of what a coarse
-      // closing finds, the coarse region is taken instead.
-      const coarse = fillHoles(close(ink, Math.max(2, HATCH_SPARSE_PT * scale)), (2 * HATCH_HOLE_PT * scale) ** 2);
-      const { labels, sizes } = labelComponents(coarse);
-      const covered = new Int32Array(sizes.length);
-      for (let p = 0; p < labels.length; p++) if (labels[p] && fine.data[p]) covered[labels[p]]++;
-      for (let p = 0; p < labels.length; p++) {
-        const l = labels[p];
-        if (l && covered[l] < 0.55 * sizes[l]) fine.data[p] = 255;
-      }
-      return fine;
-    }
+    default:
+      return hatchArea(ink, scale);
   }
 };
 
@@ -572,8 +591,19 @@ export const generateVisualPlan = async (
     onProgress?.(`Textur auftragen: ${mat.label}`, step++ / totalSteps);
     await yieldToBrowser();
     if (mat.key === 'lawn') {
-      // Lawn is the ground everywhere; drawn lawn layers just add to it.
-      await paintMaterial(mat, null);
+      const drawnLawn = areas.get('lawn');
+      const hasLawn = !!drawnLawn && !isEmpty(drawnLawn);
+      const ground = options.ground ?? 'auto';
+      if (ground === 'lawn' || (ground === 'auto' && !hasLawn)) {
+        // Lawn is the ground everywhere; drawn lawn layers just add to it.
+        await paintMaterial(mat, null);
+      } else {
+        // The plan draws its lawn itself: what is not drawn is surroundings.
+        octx.fillStyle = NEUTRAL_GROUND;
+        octx.fillRect(0, 0, W, H);
+        paintVariation(octx, W, H, 0.05, 4242);
+        if (hasLawn) await paintMaterial(mat, drawnLawn);
+      }
       continue;
     }
     const mask = areas.get(mat.key);

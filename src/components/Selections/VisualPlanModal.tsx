@@ -6,7 +6,7 @@ import * as pdfjsLib from 'pdfjs-dist';
 import type { PDFDocumentProxy } from 'pdfjs-dist/types/src/display/api';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
-  PlanLayer, Rotation, detectPlanScale, generateVisualPlan, surveyLayers,
+  GroundMode, PlanLayer, Rotation, detectPlanScale, generateVisualPlan, surveyLayers,
 } from '../../lib/visualPlan/generate';
 import {
   LayerAssignment, LayerMode, MATERIALS, MaterialKey, defaultAssignment, loadOverrides, saveOverrides,
@@ -41,7 +41,14 @@ interface RenderSettings {
   quality: string;
   planScale: number;
   accents: boolean;
+  ground: GroundMode;
 }
+
+const GROUNDS: { key: GroundMode; label: string; title: string }[] = [
+  { key: 'auto', label: 'Grund: automatisch', title: 'Rasen als Grund, ausser der Plan zeichnet seine Rasenflächen selbst ein' },
+  { key: 'lawn', label: 'Grund: Rasen', title: 'Alles, was nicht gezeichnet ist, wird Rasen' },
+  { key: 'neutral', label: 'Grund: neutral', title: 'Nur gezeichnete Flächen bekommen eine Textur, der Rest bleibt hell' },
+];
 
 type Phase = 'loading' | 'survey' | 'generating' | 'done' | 'error';
 
@@ -51,13 +58,14 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
   const [error, setError] = useState('');
   const [layers, setLayers] = useState<PlanLayer[]>([]);
   const [overrides, setOverrides] = useState<Record<string, LayerAssignment>>(() => loadOverrides());
-  const [rotation, setRotation] = useState<Rotation>(270);
+  const [rotation, setRotation] = useState<Rotation>(0);
   const [quality, setQuality] = useState('standard');
   const [imageUrl, setImageUrl] = useState('');
   const [dirty, setDirty] = useState(false);
   const [showMapping, setShowMapping] = useState(false);
   const [planScale, setPlanScale] = useState(200);
   const [accents, setAccents] = useState(true);
+  const [ground, setGround] = useState<GroundMode>('auto');
 
   const docRef = useRef<PDFDocumentProxy | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -79,6 +87,7 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
         rotation: settings.rotation,
         planScale: settings.planScale,
         accents: settings.accents,
+        ground: settings.ground,
         onProgress: (message, fraction) => {
           if (mountedRef.current && run === runRef.current) setProgress({ message, fraction });
         },
@@ -120,7 +129,7 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
         const detected = (await detectPlanScale(doc)) ?? 200;
         if (cancelled) return;
         setPlanScale(detected);
-        await generate(found, { rotation: 270, quality: 'standard', planScale: detected, accents: true });
+        await generate(found, { rotation: 0, quality: 'standard', planScale: detected, accents: true, ground: 'auto' });
       } catch (e: unknown) {
         if (cancelled) return;
         console.error('Visual plan: PDF could not be read', e);
@@ -166,7 +175,7 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
     setDirty(true);
   };
 
-  const settings: RenderSettings = { rotation, quality, planScale, accents };
+  const settings: RenderSettings = { rotation, quality, planScale, accents, ground };
 
   /** Applies a changed setting and renders again right away (or later if busy). */
   const rerender = (patch: Partial<RenderSettings>) => {
@@ -188,6 +197,11 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
   const changePlanScale = (v: number) => {
     setPlanScale(v);
     rerender({ planScale: v });
+  };
+
+  const changeGround = (g: GroundMode) => {
+    setGround(g);
+    rerender({ ground: g });
   };
 
   const toggleAccents = () => {
@@ -252,6 +266,15 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
             {[...new Set([...PLAN_SCALES, planScale])].sort((a, b) => a - b).map(v => (
               <option key={v} value={v}>1:{v}</option>
             ))}
+          </select>
+          <select
+            value={ground}
+            onChange={e => changeGround(e.target.value as GroundMode)}
+            disabled={busy}
+            className="text-xs px-2 py-1.5 border border-gray-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-emerald-400 disabled:opacity-50"
+            title={GROUNDS.find(g => g.key === ground)?.title}
+          >
+            {GROUNDS.map(g => <option key={g.key} value={g.key} title={g.title}>{g.label}</option>)}
           </select>
           <label className="inline-flex items-center gap-1.5 px-2 py-1.5 text-xs text-gray-700 cursor-pointer select-none" title="Rote und blühende Bäume zwischen die neuen Bäume mischen">
             <input

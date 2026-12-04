@@ -109,7 +109,7 @@ const RULES: LayerRule[] = [
   { match: /^\d{3}\.\d{1,3}_L_(PSS|LAW)_|^\d{3}\.\d{1,3}_L_.*(rasen|lawn|turf)/i, material: 'lawn', mode: 'outline' },
   { match: /^(85\d|86\d)\.\d{1,3}_L_.*_H$|^\d{3}\.\d{1,3}_L_(SHR|PEP|GRA)_.*_H$|^\d{3}\.\d{1,3}_L_EXI_.*soft.*_H$/i, material: 'perennials', mode: 'hatch' },
   { match: /^(85\d|86\d)\.\d{1,3}_L_|^\d{3}\.\d{1,3}_L_(SHR|PEP|GRA)_|^\d{3}\.\d{1,3}_L_EXI_.*soft/i, material: 'perennials', mode: 'outline' },
-  { match: /^\d{3}\.\d{1,3}_L_(WSP|WPF)_/i, material: 'water', mode: 'fill' },
+  { match: /^\d{3}\.\d{1,3}_L_(WSP|WPF)_/i, material: 'water', mode: 'outline' },
   { match: /^\d{3}\.\d{1,3}_L_(EHL|EXI|PMD)_.*(gravel|kies|ghiaia|asphalt).*_H$/i, material: 'paving', mode: 'hatch' },
   { match: /^\d{3}\.\d{1,3}_L_(EHL|EXI|PMD)_.*(gravel|kies|ghiaia|asphalt)/i, material: 'paving', mode: 'outline' },
   { match: /^\d{3}\.\d{1,3}_L_(EHL|EXI)_.*(wood|deck|holz|bridge)/i, material: 'wood', mode: 'outline' },
@@ -118,6 +118,10 @@ const RULES: LayerRule[] = [
   { match: /^\d{3}\.\d{1,3}_A_ARC_Building/i, material: 'building', mode: 'outline' },
   { match: /^\d{3}\.\d{1,3}_(L_(WST|STR|EHL)_|L_EXI_.*(wall|stair)|A_ARC_Architecture)/i, material: 'lines', mode: 'fill' },
   { match: /^\d{3}\.\d{1,3}_[LA]_/i, material: 'ignore' },
+
+  // Architect's plan referenced into the landscape plan ("PDF2_AC_Bestand")
+  { match: /^pdf\d*_ac_(bestand|geb[äa]ude|gebaeude|building)/i, material: 'building', mode: 'outline' },
+  { match: /^pdf\d*_ac_(t[üu]eren|t[üu]ren|fenster|treppen)/i, material: 'lines', mode: 'fill' },
 
   // Annotation, cadastre, technical infrastructure, construction lines
   { match: /beschriftung|^t_|titleblock|frame|^0$|h[öo]hen|gef[äa]lle|leitung|sicker|sp[üu]lstutzen|schacht|schlitzrinne|fassadenschutz|projektgrenze|grenzabstand|gew[äa]sserraum|uebergang|übergang|\(nfa\)|tree-cntr|trnk|-shad|vehc|furn|ausstattung|topf|site-blks|zaun|t[üu]r$/i, material: 'ignore' },
