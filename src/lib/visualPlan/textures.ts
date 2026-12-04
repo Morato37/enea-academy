@@ -197,6 +197,8 @@ const PAINTERS: Record<Exclude<MaterialKey, 'lines'>, Painter> = {
   // Fallbacks when the Enea texture file is missing.
   pool: (...args) => PAINTERS.water(...args),
   flowers: (...args) => PAINTERS.perennials(...args),
+  pavers: (...args) => PAINTERS.slabs(...args),
+  taxus: (...args) => PAINTERS.hedge(...args),
 };
 
 const imageCache = new Map<string, Promise<HTMLImageElement | null>>();
@@ -235,15 +237,18 @@ const TILE_METERS: Partial<Record<MaterialKey, number>> = {
   water: 15,
   pool: 5,
   flowers: 10,
+  // 2 × 2 repeats of a 1.779 m wide stretcher-bond block (≈ 0.44 m blocks)
+  pavers: 3.56,
+  taxus: 3,
 };
 const MIN_TILE_PX = 48;
 
 /** Scales an image to an exact tile size, halving step by step for quality. */
-const resampleTile = (img: HTMLImageElement, size: number): HTMLCanvasElement => {
+const resampleTile = (img: HTMLImageElement, width: number, height: number): HTMLCanvasElement => {
   let src: CanvasImageSource = img;
   let w = img.naturalWidth;
   let h = img.naturalHeight;
-  while (w / 2 > size && h / 2 > size) {
+  while (w / 2 > width && h / 2 > height) {
     const c = document.createElement('canvas');
     c.width = Math.round(w / 2);
     c.height = Math.round(h / 2);
@@ -255,11 +260,11 @@ const resampleTile = (img: HTMLImageElement, size: number): HTMLCanvasElement =>
     h = c.height;
   }
   const out = document.createElement('canvas');
-  out.width = size;
-  out.height = size;
+  out.width = width;
+  out.height = height;
   const ox = out.getContext('2d')!;
   ox.imageSmoothingQuality = 'high';
-  ox.drawImage(src, 0, 0, size, size);
+  ox.drawImage(src, 0, 0, width, height);
   return out;
 };
 
@@ -276,8 +281,12 @@ export const createTextureTile = async (
 ): Promise<{ tile: CanvasImageSource; scale: number; custom: boolean }> => {
   const custom = await loadCustomTexture(key);
   if (custom) {
-    const size = Math.max(MIN_TILE_PX, Math.round((TILE_METERS[key] ?? 4) * pxPerMeter));
-    return { tile: resampleTile(custom, size), scale: 1, custom: true };
+    // Width = real-world size; height keeps the image's aspect ratio
+    // (stretcher-bond textures are not square).
+    const aspect = custom.naturalHeight / Math.max(1, custom.naturalWidth);
+    const width = Math.max(MIN_TILE_PX, Math.round((TILE_METERS[key] ?? 4) * pxPerMeter));
+    const height = Math.max(1, Math.round(width * aspect));
+    return { tile: resampleTile(custom, width, height), scale: 1, custom: true };
   }
   const size = Math.max(96, Math.round(256 * unit));
   const c = document.createElement('canvas');

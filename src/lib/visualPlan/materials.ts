@@ -11,9 +11,11 @@ export type MaterialKey =
   | 'flowers'
   | 'paving'
   | 'slabs'
+  | 'pavers'
   | 'wood'
   | 'stones'
   | 'hedge'
+  | 'taxus'
   | 'building'
   | 'treesExisting'
   | 'trees'
@@ -62,10 +64,15 @@ export const MATERIALS: MaterialDef[] = [
   { key: 'flowers', label: 'Blühstauden (Blumenhecke)', swatch: '#8fa874', variation: 0.06, defaultMode: 'hatch' },
   { key: 'paving', breakRepeat: true, label: 'Pflästerung', swatch: '#a5a39d', defaultMode: 'hatch' },
   { key: 'slabs', label: 'Plattenbelag', swatch: '#d8d6d0', defaultMode: 'hatch' },
+  { key: 'pavers', label: 'Steinplatten im Verband', swatch: '#e9e9e7', defaultMode: 'hatch' },
   { key: 'wood', label: 'Holzdeck', swatch: '#b08a62', defaultMode: 'outline' },
   { key: 'stones', label: 'Trittplatten / Naturstein', swatch: '#ebe9e3', defaultMode: 'small' },
   {
     key: 'hedge', label: 'Hecken', swatch: '#3f6a2e', defaultMode: 'hatch',
+    shadow: { offset: 4, blur: 4, alpha: 0.35 }, edgeShade: { radius: 3, alpha: 0.25 },
+  },
+  {
+    key: 'taxus', label: 'Eibenhecke (Taxus)', swatch: '#2f6a1e', defaultMode: 'hatch',
     shadow: { offset: 4, blur: 4, alpha: 0.35 }, edgeShade: { radius: 3, alpha: 0.25 },
   },
   {
@@ -110,6 +117,8 @@ const RULES: LayerRule[] = [
   { match: /^\d{3}\.\d{1,3}_L_SPE_/i, material: 'trees', mode: 'objects' },
   { match: /^\d{3}\.\d{1,3}_L_PLE_|^\d{3}\.\d{1,3}_L_exist\w* trees/i, material: 'treesExisting', mode: 'objects' },
   { match: /^\d{3}\.\d{1,3}_L_(SHR|EXI)_.*(ball|kugel|buxus)/i, material: 'shrubs', mode: 'objects' },
+  { match: /^\d{3}\.\d{1,3}_L_(SHR|EXI)_.*(taxus|eibe).*_H$/i, material: 'taxus', mode: 'hatch' },
+  { match: /^\d{3}\.\d{1,3}_L_(SHR|EXI)_.*(taxus|eibe)/i, material: 'taxus', mode: 'outline' },
   { match: /^\d{3}\.\d{1,3}_L_(SHR|EXI)_.*hedge.*_H$|^\d{3}\.\d{1,3}_L_BAM_.*_H$/i, material: 'hedge', mode: 'hatch' },
   { match: /^\d{3}\.\d{1,3}_L_(SHR|EXI)_.*hedge|^\d{3}\.\d{1,3}_L_BAM_/i, material: 'hedge', mode: 'outline' },
   { match: /^\d{3}\.\d{1,3}_L_(PSS|LAW)_.*_H$|^\d{3}\.\d{1,3}_L_.*(rasen|lawn|turf).*_H$/i, material: 'lawn', mode: 'hatch' },
@@ -120,6 +129,8 @@ const RULES: LayerRule[] = [
   { match: /^\d{3}\.\d{1,3}_L_(EHL|EXI|PMD)_.*(gravel|kies|ghiaia|asphalt).*_H$/i, material: 'paving', mode: 'hatch' },
   { match: /^\d{3}\.\d{1,3}_L_(EHL|EXI|PMD)_.*(gravel|kies|ghiaia|asphalt)/i, material: 'paving', mode: 'outline' },
   { match: /^\d{3}\.\d{1,3}_L_(EHL|EXI)_.*(wood|deck|holz|bridge)/i, material: 'wood', mode: 'outline' },
+  { match: /^\d{3}\.\d{1,3}_L_EHL_.*stone.?pavers?.*_H$/i, material: 'pavers', mode: 'hatch' },
+  { match: /^\d{3}\.\d{1,3}_L_EHL_.*stone.?pavers?/i, material: 'pavers', mode: 'outline' },
   { match: /^\d{3}\.\d{1,3}_L_(EHL|EXI)_.*(paver|paving|stone|platten|pietra|slab).*_H$|^\d{3}\.\d{1,3}_L_(EHL|EXI)_.*(paver|paving|stone|platten|pietra|slab) ?H$/i, material: 'slabs', mode: 'hatch' },
   { match: /^\d{3}\.\d{1,3}_L_(EHL|EXI)_.*(paver|paving|stone|platten|pietra|slab)/i, material: 'slabs', mode: 'outline' },
   { match: /^\d{3}\.\d{1,3}_A_ARC_Building/i, material: 'building', mode: 'outline' },
@@ -144,6 +155,7 @@ const RULES: LayerRule[] = [
   { match: /mix west|mix ost|staudenmix/i, material: 'meadow', mode: 'outline' },
   { match: /schilf/i, material: 'reeds', mode: 'outline' },
   { match: /patt-shar/i, material: 'hedge', mode: 'hatch' },
+  { match: /eibenhecke|taxus.?(hecke|hedge)|(hecke|hedge).?taxus/i, material: 'taxus', mode: 'outline' },
   { match: /hecke|hedge|siepe|shar-brdr/i, material: 'hedge', mode: 'outline' },
   { match: /patt-grnd/i, material: 'perennials', mode: 'hatch' },
   { match: /grnd-edge|stauden|gr[äa]ser|hortensie|beet/i, material: 'perennials', mode: 'outline' },

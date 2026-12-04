@@ -57,7 +57,7 @@ const STONE_MAX_PT = 22; // outlines up to this size count as stepping stones
 const CROWN_CLOSE_PT = 2; // gaps in crown outlines (dashed circles) that are bridged
 const CROWN_MIN_M = 0.3; // smallest crown radius in metres
 const PATH_MAX_M = 6; // widest path (metres) that is recognised from its two edge lines alone
-const PATH_MATERIALS = new Set<MaterialKey>(['paving', 'slabs', 'wood']);
+const PATH_MATERIALS = new Set<MaterialKey>(['paving', 'slabs', 'pavers', 'wood']);
 const ACCENT_SHARE = 0.12; // share of new trees drawn as red / flowering accents
 const PT_PER_M_AT_1 = 72 / 0.0254; // PDF points per metre at scale 1:1
 
@@ -488,10 +488,10 @@ export const generateVisualPlan = async (
   }
   // Planting beds inside paved areas: a paving outline also encloses the
   // beds, so the planting is cut out of the hard surfaces.
-  for (const green of ['perennials', 'flowers', 'hedge', 'meadow', 'reeds'] as MaterialKey[]) {
+  for (const green of ['perennials', 'flowers', 'hedge', 'taxus', 'meadow', 'reeds'] as MaterialKey[]) {
     const bed = areas.get(green);
     if (!bed) continue;
-    for (const hard of ['paving', 'slabs', 'stones', 'wood'] as MaterialKey[]) {
+    for (const hard of ['paving', 'slabs', 'pavers', 'stones', 'wood'] as MaterialKey[]) {
       const m = areas.get(hard);
       if (m) subtract(m, bed);
     }
