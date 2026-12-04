@@ -106,6 +106,13 @@ export const erode = (mask: Mask, radius: number): Mask =>
 export const close = (mask: Mask, radius: number): Mask => erode(dilate(mask, radius), radius);
 
 /**
+ * Fills shapes drawn as (dashed, thin) outlines. The outline is first grown
+ * by `gap` pixels so dash gaps and diagonal 1-px steps close, then the
+ * enclosed areas are filled and the result shrunk back.
+ */
+export const fillOutlines = (mask: Mask, gap: number): Mask => erode(fillHoles(dilate(mask, gap)), gap);
+
+/**
  * Fills regions enclosed by the mask (holes = empty pixels that cannot be
  * reached from the image border). With `maxArea`, only holes up to that many
  * pixels are filled, e.g. small stepping stones drawn as outlines.
@@ -197,4 +204,34 @@ export const maskToCanvas = (mask: Mask, color: [number, number, number] = [0, 0
   }
   ctx.putImageData(img, 0, 0);
   return c;
+};
+
+/**
+ * Labels the 4-connected regions of a mask. Label 0 = empty; sizes[label] is
+ * the pixel count of each region.
+ */
+export const labelComponents = (mask: Mask): { labels: Int32Array; sizes: number[] } => {
+  const { width: w, height: h, data } = mask;
+  const labels = new Int32Array(w * h);
+  const sizes = [0];
+  const stack = new Int32Array(w * h);
+  for (let start = 0; start < w * h; start++) {
+    if (!data[start] || labels[start]) continue;
+    const label = sizes.length;
+    let count = 0;
+    let sp = 0;
+    stack[sp++] = start;
+    labels[start] = label;
+    while (sp > 0) {
+      const p = stack[--sp];
+      count++;
+      const x = p % w;
+      if (x > 0 && data[p - 1] && !labels[p - 1]) { labels[p - 1] = label; stack[sp++] = p - 1; }
+      if (x < w - 1 && data[p + 1] && !labels[p + 1]) { labels[p + 1] = label; stack[sp++] = p + 1; }
+      if (p >= w && data[p - w] && !labels[p - w]) { labels[p - w] = label; stack[sp++] = p - w; }
+      if (p < w * (h - 1) && data[p + w] && !labels[p + w]) { labels[p + w] = label; stack[sp++] = p + w; }
+    }
+    sizes.push(count);
+  }
+  return { labels, sizes };
 };

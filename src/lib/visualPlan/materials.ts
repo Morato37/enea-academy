@@ -97,16 +97,43 @@ interface LayerRule {
 // AutoCAD xref prefix (the part after the last "|"), so the rules work for
 // every project that follows the Enea layer standard.
 const RULES: LayerRule[] = [
+  // ── Enea numbered standard "NNN.NN_L_GRP_Name[_H]" (e.g. 410.00_L_EHL_Gravel_H)
+  // The three-letter group says what it is; "_H" marks the hatch layer.
+  { match: /^\d{3}\.\d{1,3}_[LA]_(TXT|LAY|HEI|SER|CAD|XRE|OBJ|HEL)_|_SPE_(rootball|trunk)|_PLE_removing|trunk|rhizome|hidden|wisteria|climbing|_PMD_(?!facade)/i, material: 'ignore' },
+  { match: /^\d{3}\.\d{1,3}_L_SPE_/i, material: 'trees', mode: 'objects' },
+  { match: /^\d{3}\.\d{1,3}_L_PLE_|^\d{3}\.\d{1,3}_L_exist\w* trees/i, material: 'treesExisting', mode: 'objects' },
+  { match: /^\d{3}\.\d{1,3}_L_(SHR|EXI)_.*(ball|kugel|buxus)/i, material: 'shrubs', mode: 'objects' },
+  { match: /^\d{3}\.\d{1,3}_L_(SHR|EXI)_.*hedge.*_H$|^\d{3}\.\d{1,3}_L_BAM_.*_H$/i, material: 'hedge', mode: 'hatch' },
+  { match: /^\d{3}\.\d{1,3}_L_(SHR|EXI)_.*hedge|^\d{3}\.\d{1,3}_L_BAM_/i, material: 'hedge', mode: 'outline' },
+  { match: /^\d{3}\.\d{1,3}_L_(PSS|LAW)_.*_H$|^\d{3}\.\d{1,3}_L_.*(rasen|lawn|turf).*_H$/i, material: 'lawn', mode: 'hatch' },
+  { match: /^\d{3}\.\d{1,3}_L_(PSS|LAW)_|^\d{3}\.\d{1,3}_L_.*(rasen|lawn|turf)/i, material: 'lawn', mode: 'outline' },
+  { match: /^(85\d|86\d)\.\d{1,3}_L_.*_H$|^\d{3}\.\d{1,3}_L_(SHR|PEP|GRA)_.*_H$|^\d{3}\.\d{1,3}_L_EXI_.*soft.*_H$/i, material: 'perennials', mode: 'hatch' },
+  { match: /^(85\d|86\d)\.\d{1,3}_L_|^\d{3}\.\d{1,3}_L_(SHR|PEP|GRA)_|^\d{3}\.\d{1,3}_L_EXI_.*soft/i, material: 'perennials', mode: 'outline' },
+  { match: /^\d{3}\.\d{1,3}_L_(WSP|WPF)_/i, material: 'water', mode: 'fill' },
+  { match: /^\d{3}\.\d{1,3}_L_(EHL|EXI|PMD)_.*(gravel|kies|ghiaia|asphalt).*_H$/i, material: 'paving', mode: 'hatch' },
+  { match: /^\d{3}\.\d{1,3}_L_(EHL|EXI|PMD)_.*(gravel|kies|ghiaia|asphalt)/i, material: 'paving', mode: 'outline' },
+  { match: /^\d{3}\.\d{1,3}_L_(EHL|EXI)_.*(wood|deck|holz|bridge)/i, material: 'wood', mode: 'outline' },
+  { match: /^\d{3}\.\d{1,3}_L_(EHL|EXI)_.*(paver|paving|stone|platten|pietra|slab).*_H$|^\d{3}\.\d{1,3}_L_(EHL|EXI)_.*(paver|paving|stone|platten|pietra|slab) ?H$/i, material: 'slabs', mode: 'hatch' },
+  { match: /^\d{3}\.\d{1,3}_L_(EHL|EXI)_.*(paver|paving|stone|platten|pietra|slab)/i, material: 'slabs', mode: 'outline' },
+  { match: /^\d{3}\.\d{1,3}_A_ARC_Building/i, material: 'building', mode: 'outline' },
+  { match: /^\d{3}\.\d{1,3}_(L_(WST|STR|EHL)_|L_EXI_.*(wall|stair)|A_ARC_Architecture)/i, material: 'lines', mode: 'fill' },
+  { match: /^\d{3}\.\d{1,3}_[LA]_/i, material: 'ignore' },
+
   // Annotation, cadastre, technical infrastructure, construction lines
   { match: /beschriftung|^t_|titleblock|frame|^0$|h[öo]hen|gef[äa]lle|leitung|sicker|sp[üu]lstutzen|schacht|schlitzrinne|fassadenschutz|projektgrenze|grenzabstand|gew[äa]sserraum|uebergang|übergang|\(nfa\)|tree-cntr|trnk|-shad|vehc|furn|ausstattung|topf|site-blks|zaun|t[üu]r$/i, material: 'ignore' },
   { match: /^\d{3,}$/, material: 'ignore' }, // cadastre parcel numbers
 
   // Vegetation
-  { match: /patt-turf|blumenrasen|wiese/i, material: 'meadow', mode: 'hatch' },
+  { match: /patt-lawn|^prato/i, material: 'lawn', mode: 'hatch' },
+  { match: /patt-turf|blumenrasen|wiese|meadow|prato fiorito/i, material: 'meadow', mode: 'hatch' },
+  { match: /buffer|protected|annot|labl|-anno-/i, material: 'ignore' },
+  { match: /exist\w* trees?|trees? to be preserved|keeping.?tree|^v - (pino|altri alberi)|alberi esistenti/i, material: 'treesExisting', mode: 'objects' },
+  { match: /new trees?|^lp-tree$|alber[oi]/i, material: 'trees', mode: 'objects' },
+  { match: /^lk-shrb-exst-\d+m/i, material: 'shrubs', mode: 'objects' },
   { match: /mix west|mix ost|staudenmix/i, material: 'meadow', mode: 'outline' },
   { match: /schilf/i, material: 'reeds', mode: 'outline' },
   { match: /patt-shar/i, material: 'hedge', mode: 'hatch' },
-  { match: /hecke|shar-brdr/i, material: 'hedge', mode: 'outline' },
+  { match: /hecke|hedge|siepe|shar-brdr/i, material: 'hedge', mode: 'outline' },
   { match: /patt-grnd/i, material: 'perennials', mode: 'hatch' },
   { match: /grnd-edge|stauden|gr[äa]ser|hortensie|beet/i, material: 'perennials', mode: 'outline' },
   { match: /b[äa]ume hatch/i, material: 'trees', mode: 'objects' },
@@ -116,15 +143,15 @@ const RULES: LayerRule[] = [
   { match: /rasen|lawn/i, material: 'lawn', mode: 'hatch' },
 
   // Water
-  { match: /^lb_|z[üu]richsee|wasserbecken|teich|pool|bassin/i, material: 'water', mode: 'fill' },
+  { match: /^lb_|z[üu]richsee|wasserbecken|teich|pool|bassin|piscina|pond/i, material: 'water', mode: 'fill' },
 
   // Hard surfaces & building
-  { match: /infrastruktur|geb[äa]udelinien|dach[üu]berstand|steinrandabschluss|mauer|brdr-nplt/i, material: 'lines', mode: 'fill' },
+  { match: /infrastruktur|geb[äa]udelinien|dach[üu]berstand|steinrandabschluss|mauer|brdr-nplt|^muri$|muretti/i, material: 'lines', mode: 'fill' },
   { match: /geb[äa]ude/i, material: 'building', mode: 'outline' },
   { match: /holzdeck|holz/i, material: 'wood', mode: 'outline' },
   { match: /hartfl[äa]chen_stein$|tritt|schritt/i, material: 'stones', mode: 'small' },
   { match: /platten/i, material: 'slabs', mode: 'hatch' },
-  { match: /l-patt-\d+m|hatch bestand|pfl[äa]ster|kies|chauss/i, material: 'paving', mode: 'hatch' },
+  { match: /l-patt-\d+m|hatch bestand|pfl[äa]ster|kies|chauss|ghiaia|gravel/i, material: 'paving', mode: 'hatch' },
 ];
 
 /** Layer name without the xref prefix ("25301018_PEJ_A_Erdgeschoss|A_Holz" → "A_Holz"). */
@@ -133,11 +160,15 @@ export const shortLayerName = (name: string): string => {
   return (i >= 0 ? name.slice(i + 1) : name).trim();
 };
 
+/** Hatch layers of the numbered standard end in "_H". */
+const NUMBERED_HATCH = /^\d{3}\.\d{1,3}_[LA]_.*[_ ]H$/i;
+
 export const defaultAssignment = (layerName: string): LayerAssignment => {
   const short = shortLayerName(layerName);
   for (const rule of RULES) {
     if (rule.match.test(short)) {
-      const mode = rule.mode ?? (rule.material === 'ignore' ? 'fill' : MATERIAL_BY_KEY.get(rule.material)!.defaultMode);
+      let mode = rule.mode ?? (rule.material === 'ignore' ? 'fill' : MATERIAL_BY_KEY.get(rule.material)!.defaultMode);
+      if (mode === 'outline' && NUMBERED_HATCH.test(short)) mode = 'hatch';
       return { material: rule.material, mode };
     }
   }

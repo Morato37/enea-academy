@@ -6,7 +6,8 @@
 
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist/types/src/display/api';
 import {
-  Mask, boxBlur, bounds, close, createMask, fillHoles, isEmpty, maskFromImageData, maskToCanvas, subtract, union,
+  Mask, boxBlur, bounds, close, createMask, dilate, fillHoles, fillOutlines, isEmpty, labelComponents, maskFromImageData, maskToCanvas,
+  subtract, union,
 } from './masks';
 import {
   LayerAssignment, LayerMode, MATERIALS, MaterialDef, MaterialKey, resolveAssignment, shortLayerName,
@@ -42,9 +43,11 @@ export interface GenerateOptions {
 const INK_THRESHOLD = 12;
 const HATCH_CLOSE_PT = 8; // gap between hatch strokes that is bridged
 const HATCH_HOLE_PT = 24; // leftover holes in hatches up to this size are filled
+const HATCH_SPARSE_PT = 18; // gap bridged for sparse dot / cross hatches
 const STONE_MAX_PT = 22; // outlines up to this size count as stepping stones
-const CROWN_CLOSE_PT = 1.5; // gaps in crown outlines that are bridged
+const CROWN_CLOSE_PT = 2; // gaps in crown outlines (dashed circles) that are bridged
 const CROWN_MIN_M = 0.3; // smallest crown radius in metres
+const ACCENT_SHARE = 0.12; // share of new trees drawn as red / flowering accents
 const PT_PER_M_AT_1 = 72 / 0.0254; // PDF points per metre at scale 1:1
 
 const yieldToBrowser = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -81,6 +84,168 @@ const hash = (a: number, b: number) => {
   let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263);
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
+
+/**
+ * Removes legend samples from the content mask. A legend is a row or column of
+ * three or more identical small boxes (the material swatches); everything small
+ * around them along that row/column (symbol samples) goes too.
+ */
+const removeLegend = (content: Mask): Mask => {
+  const { width: w, height: h } = content;
+  const { labels, sizes } = labelComponents(content);
+  const n = sizes.length;
+  const bx0 = new Int32Array(n).fill(w);
+  const by0 = new Int32Array(n).fill(h);
+  const bx1 = new Int32Array(n).fill(-1);
+  const by1 = new Int32Array(n).fill(-1);
+  for (let p = 0; p < labels.length; p++) {
+    const l = labels[p];
+    if (!l) continue;
+    const x = p % w;
+    const y = (p - x) / w;
+    if (x < bx0[l]) bx0[l] = x;
+    if (x > bx1[l]) bx1[l] = x;
+    if (y < by0[l]) by0[l] = y;
+    if (y > by1[l]) by1[l] = y;
+  }
+  const side = Math.max(w, h);
+  const maxSide = side * 0.04;
+  const minSide = Math.max(3, side * 0.002);
+  const tol = Math.max(2, side * 0.0015);
+  const boxes: { x0: number; y0: number; x1: number; y1: number; bw: number; bh: number }[] = [];
+  for (let l = 1; l < n; l++) {
+    const bw = bx1[l] - bx0[l] + 1;
+    const bh = by1[l] - by0[l] + 1;
+    if (bw > maxSide || bh > maxSide || bw < minSide || bh < minSide) continue;
+    if (sizes[l] < 0.8 * bw * bh) continue; // not a filled box
+    boxes.push({ x0: bx0[l], y0: by0[l], x1: bx1[l], y1: by1[l], bw, bh });
+  }
+
+  // Small components (candidates for legend symbols).
+  const small: number[] = [];
+  for (let l = 1; l < n; l++) {
+    if (bx1[l] - bx0[l] <= maxSide && by1[l] - by0[l] <= maxSide) small.push(l);
+  }
+
+  const drop = new Uint8Array(n);
+  let found = false;
+  for (const vertical of [true, false]) {
+    const lo0 = vertical ? by0 : bx0; // along the legend
+    const lo1 = vertical ? by1 : bx1;
+    const ac0 = vertical ? bx0 : by0; // across the legend
+    const ac1 = vertical ? bx1 : by1;
+    for (const a of boxes) {
+      const group = boxes.filter(b => Math.abs(b.bw - a.bw) <= tol && Math.abs(b.bh - a.bh) <= tol
+        && (vertical ? Math.abs(b.x0 - a.x0) <= tol : Math.abs(b.y0 - a.y0) <= tol));
+      if (group.length < 3) continue;
+      // The swatches of a legend sit close together, at a regular spacing.
+      const along = group.map(b => (vertical ? b.y0 : b.x0)).sort((p, q) => p - q);
+      const size = vertical ? a.bh : a.bw;
+      const gaps: number[] = [];
+      for (let i = 1; i < along.length; i++) if (along[i] - along[i - 1] <= size * 5) gaps.push(along[i] - along[i - 1]);
+      if (gaps.length < 2) continue;
+      gaps.sort((p, q) => p - q);
+      const spacing = gaps[gaps.length >> 1];
+      found = true;
+
+      // Grow along the legend: every small component in the same band whose
+      // start is within three swatch spacings of the legend so far.
+      const band0 = (vertical ? a.x0 : a.y0) - Math.max(a.bw, a.bh);
+      const band1 = (vertical ? a.x1 : a.y1) + Math.max(a.bw, a.bh);
+      const inBand = small
+        .filter(l => (ac0[l] + ac1[l]) / 2 >= band0 && (ac0[l] + ac1[l]) / 2 <= band1)
+        .sort((p, q) => lo0[p] - lo0[q]);
+      let start = along[0];
+      let stop = along[along.length - 1] + size;
+      let grew = true;
+      while (grew) {
+        grew = false;
+        for (const l of inBand) {
+          if (drop[l]) continue;
+          if (lo0[l] <= stop + 3 * spacing && lo1[l] >= start - 3 * spacing) {
+            drop[l] = 1;
+            start = Math.min(start, lo0[l]);
+            stop = Math.max(stop, lo1[l]);
+            grew = true;
+          }
+        }
+      }
+    }
+  }
+  if (!found) return content;
+
+  const out = createMask(w, h);
+  for (let p = 0; p < labels.length; p++) if (labels[p] && !drop[labels[p]]) out.data[p] = 255;
+  return out;
+};
+
+/**
+ * Bounds of the plan itself, without small isolated clusters far away from it
+ * (legend swatches, symbol samples in the margin).
+ */
+const mainDrawingBounds = (content: Mask) => {
+  const { width: w, height: h } = content;
+  const grown = dilate(content, Math.max(w, h) * 0.015);
+  const { labels, sizes } = labelComponents(grown);
+  if (sizes.length <= 1) return null;
+  const ink = new Float64Array(sizes.length);
+  for (let p = 0; p < labels.length; p++) if (content.data[p]) ink[labels[p]]++;
+  let largest = 0;
+  for (let l = 1; l < ink.length; l++) largest = Math.max(largest, ink[l]);
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let p = 0; p < labels.length; p++) {
+    const l = labels[p];
+    if (!l || !content.data[p] || ink[l] < largest * 0.08) continue;
+    const x = p % w;
+    const y = (p - x) / w;
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  }
+  return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+};
+
+type Box = { x: number; y: number; w: number; h: number };
+
+/**
+ * Walls, buildings and paths drawn only as lines are left out when the plan's
+ * extent is measured (a wall line can run right up to the legend). Line
+ * drawings that touch the plan are added back here, by at most 15 % per side.
+ */
+const extendByLines = (box: Box, lines: Mask): Box => {
+  const { width: w } = lines;
+  const { labels, sizes } = labelComponents(lines);
+  const n = sizes.length;
+  const bx0 = new Int32Array(n).fill(lines.width);
+  const by0 = new Int32Array(n).fill(lines.height);
+  const bx1 = new Int32Array(n).fill(-1);
+  const by1 = new Int32Array(n).fill(-1);
+  for (let p = 0; p < labels.length; p++) {
+    const l = labels[p];
+    if (!l) continue;
+    const x = p % w;
+    const y = (p - x) / w;
+    if (x < bx0[l]) bx0[l] = x;
+    if (x > bx1[l]) bx1[l] = x;
+    if (y < by0[l]) by0[l] = y;
+    if (y > by1[l]) by1[l] = y;
+  }
+  const reach = 0.15 * Math.max(box.w, box.h);
+  let x0 = box.x;
+  let y0 = box.y;
+  let x1 = box.x + box.w;
+  let y1 = box.y + box.h;
+  for (let l = 1; l < n; l++) {
+    const touches = bx1[l] >= box.x && bx0[l] <= box.x + box.w && by1[l] >= box.y && by0[l] <= box.y + box.h;
+    if (!touches) continue;
+    x0 = Math.min(x0, Math.max(bx0[l], box.x - reach));
+    y0 = Math.min(y0, Math.max(by0[l], box.y - reach));
+    x1 = Math.max(x1, Math.min(bx1[l] + 1, box.x + box.w + reach));
+    y1 = Math.max(y1, Math.min(by1[l] + 1, box.y + box.h + reach));
+  }
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 };
 
 const listGroups = async (doc: PDFDocumentProxy) => {
@@ -159,13 +324,24 @@ const areaFromInk = (ink: Mask, mode: LayerMode, scale: number): Mask => {
     case 'fill':
       return ink;
     case 'outline':
-      return fillHoles(ink);
+      return fillOutlines(ink, 1);
     case 'small':
       return fillHoles(ink, (STONE_MAX_PT * scale) ** 2);
     case 'hatch':
     default: {
-      const closed = close(ink, Math.max(1, HATCH_CLOSE_PT * scale));
-      return fillHoles(closed, (HATCH_HOLE_PT * scale) ** 2);
+      const fine = fillHoles(close(ink, Math.max(1, HATCH_CLOSE_PT * scale)), (HATCH_HOLE_PT * scale) ** 2);
+      // Sparse hatches (dots, wide crosses) stay full of gaps with the fine
+      // closing. Where the fine result covers little of what a coarse
+      // closing finds, the coarse region is taken instead.
+      const coarse = fillHoles(close(ink, Math.max(2, HATCH_SPARSE_PT * scale)), (2 * HATCH_HOLE_PT * scale) ** 2);
+      const { labels, sizes } = labelComponents(coarse);
+      const covered = new Int32Array(sizes.length);
+      for (let p = 0; p < labels.length; p++) if (labels[p] && fine.data[p]) covered[labels[p]]++;
+      for (let p = 0; p < labels.length; p++) {
+        const l = labels[p];
+        if (l && covered[l] < 0.55 * sizes[l]) fine.data[p] = 255;
+      }
+      return fine;
     }
   }
 };
@@ -238,7 +414,7 @@ export const generateVisualPlan = async (
     if (!inks.has(g.material)) inks.set(g.material, createMask(W, H));
     union(inks.get(g.material)!, ink);
     if (g.mode === 'objects' && g.material !== 'lines') {
-      const area = fillHoles(close(ink, Math.max(1, CROWN_CLOSE_PT * scale)));
+      const area = fillOutlines(ink, Math.max(1, Math.round(CROWN_CLOSE_PT * scale)));
       if (!objectAreas.has(g.material)) objectAreas.set(g.material, createMask(W, H));
       union(objectAreas.get(g.material)!, area);
       continue;
@@ -248,16 +424,25 @@ export const generateVisualPlan = async (
     union(areas.get(g.material)!, area);
   }
 
+  // Crop to the drawn content, without the legend samples.
+  const content = createMask(W, H);
+  for (const [key, m] of areas) if (key !== 'lines') union(content, m);
+  for (const m of objectAreas.values()) union(content, m);
+  const plan = removeLegend(content);
+  if (plan !== content) {
+    const legend = createMask(W, H);
+    for (let i = 0; i < legend.data.length; i++) if (content.data[i] && !plan.data[i]) legend.data[i] = 255;
+    const cut = dilate(legend, Math.max(2, 4 * scale));
+    for (const m of [...areas.values(), ...objectAreas.values(), ...inks.values()]) subtract(m, cut);
+  }
+  let box = mainDrawingBounds(plan) ?? { x: 0, y: 0, w: W, h: H };
+  const lineMask = areas.get('lines');
+  if (lineMask) box = extendByLines(box, lineMask);
+
   const crowns = new Map<MaterialKey, Crown[]>();
   for (const [key, mask] of objectAreas) {
     crowns.set(key, findCrowns(mask, Math.max(2, CROWN_MIN_M * pxPerMeter)));
   }
-
-  // Crop to the drawn content.
-  const content = createMask(W, H);
-  for (const m of areas.values()) union(content, m);
-  for (const m of objectAreas.values()) union(content, m);
-  const box = bounds(content) ?? { x: 0, y: 0, w: W, h: H };
   const margin = Math.round(Math.max(W, H) * 0.02);
   const crop = {
     x: Math.max(0, box.x - margin),
@@ -372,7 +557,7 @@ export const generateVisualPlan = async (
       // Seed from PDF coordinates, so the choice is the same at every resolution.
       const h1 = hash(Math.round(c.x / scale / 4), Math.round(c.y / scale / 4));
       const h2 = hash(Math.round(c.y / scale / 4) + 17, Math.round(c.x / scale / 4) - 5);
-      const pool = accents.length > 0 && h2 < 0.22 ? accents : sprites;
+      const pool = accents.length > 0 && h2 < ACCENT_SHARE ? accents : sprites;
       const img = pool[Math.floor(h1 * pool.length) % pool.length];
       const R = c.r * 1.08;
       octx.save();
