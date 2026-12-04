@@ -16,6 +16,8 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 interface ProjectPlanUploaderProps {
   projectId: string | null;
+  /** Shown on exported sheets (visual plan title line). */
+  projectName?: string | null;
   zones: { id: string; name: string }[];
   readOnly?: boolean;
 }
@@ -569,6 +571,7 @@ export interface ProjectPlanUploaderHandle {
 
 export const ProjectPlanUploader = forwardRef<ProjectPlanUploaderHandle, ProjectPlanUploaderProps>(({
   projectId,
+  projectName,
   zones,
   readOnly = false,
 }, ref) => {
@@ -1022,6 +1025,7 @@ export const ProjectPlanUploader = forwardRef<ProjectPlanUploaderHandle, Project
         <VisualPlanModal
           pdfUrl={pdfUrl}
           planName={activePlan.display_name}
+          projectName={projectName}
           onClose={() => setShowVisualPlan(false)}
         />
       )}

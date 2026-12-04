@@ -84,6 +84,12 @@ export interface VisualPlanResult {
   materials: MaterialKey[];
   /** Area under a pixel of the finished image (null outside the image). */
   zoneAt: (x: number, y: number) => PlanZone | null;
+  /** PDF point (as in PlanZone) → pixel of the finished image. */
+  toCanvas: (x: number, y: number) => [number, number];
+  /** Direction of north in the image, degrees clockwise from up (assumes north is up on the sheet). */
+  northAngle: number;
+  /** The garden (sharp part) in image pixels, or null when nothing is designed. */
+  siteBox: { x: number; y: number; w: number; h: number } | null;
 }
 
 // ── Area edits, remembered per plan in this browser ─────────────────────────
@@ -126,6 +132,11 @@ const DOOR_MAX_M = 1.6; // widest wall opening (door, gate) that is closed to fi
 /** Architect's linework layers that are both building area and wall lines. */
 const ARCHITECTURE_LINES = /^\d{3}\.\d{1,3}_A_ARC_Architecture$/i;
 const PATH_MATERIALS = new Set<MaterialKey>(['paving', 'slabs', 'pavers', 'wood']);
+const SHADOW_DIR: [number, number] = [-0.55, -0.83]; // cast shadows fall up and to the left
+const HAZE_FALLOFF_M = 5; // width of the fade from the garden into the surroundings
+const HAZE_BLUR_M = 3; // the surroundings are this much out of focus…
+const HAZE_COLOR = '#7d9b6c'; // …and veiled in this misty green
+const HAZE_ALPHA = 0.55;
 const ACCENT_SHARE = 0.12; // share of new trees drawn as red / flowering accents
 const HATCH_SCALE_RATIO = 1.6; // fine vs. coarse hatch: ink densities at least this far apart
 const HATCH_SCALE_VALLEY = 0.15; // the density histogram must dip this low between the two
@@ -539,6 +550,54 @@ const paintVariation = (ctx: CanvasRenderingContext2D, w: number, h: number, str
   }
 };
 
+/**
+ * The garden: the designed areas grown into one smooth shape (boundary layers
+ * are rarely closed lines, so they can't outline it). Null when nothing is designed.
+ */
+const siteMask = (
+  areas: Map<MaterialKey, Mask>,
+  objectAreas: Map<MaterialKey, Mask>,
+  pxPerMeter: number,
+  W: number,
+  H: number,
+): Mask | null => {
+  const design = createMask(W, H);
+  // Lakes and rivers belong to the surroundings, even when they are drawn.
+  for (const [key, m] of areas) if (key !== 'lines' && key !== 'water') union(design, m);
+  // Existing trees often stand on the neighbours' side; they don't make the garden bigger.
+  for (const [key, m] of objectAreas) if (key !== 'treesExisting') union(design, m);
+  if (isEmpty(design)) return null;
+  return fillHoles(close(dilate(design, 2 * pxPerMeter), 10 * pxPerMeter));
+};
+
+/** Blurs and veils everything outside the site, fading in over HAZE_FALLOFF_M. */
+const paintHaze = (out: HTMLCanvasElement, site: Mask, pxPerMeter: number) => {
+  const W = out.width;
+  const H = out.height;
+  // Blur by halving the image step by step and scaling it back up.
+  const target = Math.max(2, HAZE_BLUR_M * pxPerMeter / 2);
+  let small: HTMLCanvasElement = out;
+  while (W / small.width < target && small.width > 8 && small.height > 8) {
+    const half = makeCanvas(Math.ceil(small.width / 2), Math.ceil(small.height / 2));
+    half.getContext('2d')!.drawImage(small, 0, 0, half.width, half.height);
+    small = half;
+  }
+  const haze = makeCanvas(W, H);
+  const hctx = haze.getContext('2d')!;
+  hctx.imageSmoothingQuality = 'high';
+  hctx.drawImage(small, 0, 0, W, H);
+  hctx.globalAlpha = HAZE_ALPHA;
+  hctx.fillStyle = HAZE_COLOR;
+  hctx.fillRect(0, 0, W, H);
+  hctx.globalAlpha = 1;
+  // Cloudy light and dark patches, like out-of-focus trees and mist.
+  paintVariation(hctx, W, H, 0.22, 9173);
+  // Keep the haze only outside the (softened) site.
+  hctx.globalCompositeOperation = 'destination-out';
+  hctx.drawImage(maskToCanvas(boxBlur(site, Math.max(1, HAZE_FALLOFF_M * pxPerMeter / 2))), 0, 0);
+  out.getContext('2d')!.drawImage(haze, 0, 0);
+};
+
 export const generateVisualPlan = async (
   doc: PDFDocumentProxy,
   layers: PlanLayer[],
@@ -740,9 +799,10 @@ export const generateVisualPlan = async (
     const { tile, scale: tileScale, custom } = await createTextureTile(mat.key, unit, pxPerMeter);
 
     if (mask && mat.shadow) {
-      const sh = boxBlur(mask, mat.shadow.blur * scale);
+      const sh = boxBlur(mask, Math.max(1, mat.shadow.blur * pxPerMeter));
+      const off = mat.shadow.offset * pxPerMeter;
       octx.globalAlpha = mat.shadow.alpha;
-      octx.drawImage(maskToCanvas(sh, [25, 40, 20]), mat.shadow.offset * scale, mat.shadow.offset * scale);
+      octx.drawImage(maskToCanvas(sh, [25, 40, 20]), off * SHADOW_DIR[0], off * SHADOW_DIR[1]);
       octx.globalAlpha = 1;
     }
 
@@ -805,15 +865,16 @@ export const generateVisualPlan = async (
 
     // Shadows first so no crown is darkened by its neighbour's shadow.
     for (const c of sorted) {
-      const off = c.r * 0.3;
-      const R = c.r * 1.15;
-      const g = octx.createRadialGradient(c.x + off, c.y + off, R * 0.3, c.x + off, c.y + off, R);
+      const sx = c.x + c.r * 0.45 * SHADOW_DIR[0];
+      const sy = c.y + c.r * 0.45 * SHADOW_DIR[1];
+      const R = c.r * 1.25;
+      const g = octx.createRadialGradient(sx, sy, R * 0.2, sx, sy, R);
       const a = mat.shadow?.alpha ?? 0.4;
       g.addColorStop(0, `rgba(25,40,20,${a})`);
-      g.addColorStop(0.7, `rgba(25,40,20,${a * 0.6})`);
+      g.addColorStop(0.6, `rgba(25,40,20,${a * 0.65})`);
       g.addColorStop(1, 'rgba(25,40,20,0)');
       octx.fillStyle = g;
-      octx.fillRect(c.x + off - R, c.y + off - R, 2 * R, 2 * R);
+      octx.fillRect(sx - R, sy - R, 2 * R, 2 * R);
     }
     for (const c of sorted) {
       // Seed from PDF coordinates, so the choice is the same at every resolution.
@@ -855,6 +916,12 @@ export const generateVisualPlan = async (
     if (list && list.length > 0) await paintCrowns(mat, list);
   }
 
+  // The garden stays sharp; around it the plan fades into soft, hazy surroundings.
+  onProgress?.('Softening the surroundings', step / totalSteps);
+  await yieldToBrowser();
+  const site = siteMask(areas, objectAreas, pxPerMeter, W, H);
+  if (site) paintHaze(out, site, pxPerMeter);
+
   const result = makeCanvas(crop.w, crop.h);
   result.getContext('2d')!.drawImage(out, crop.x, crop.y, crop.w, crop.h, 0, 0, crop.w, crop.h);
 
@@ -879,6 +946,18 @@ export const generateVisualPlan = async (
     || (areas.has(key) && !isEmpty(areas.get(key)!))
     || (crowns.get(key)?.length ?? 0) > 0);
 
+  const toCanvas = (x: number, y: number): [number, number] => {
+    const [px, py] = viewport.convertToViewportPoint(x, y);
+    return [px - crop.x, py - crop.y];
+  };
+  const siteBounds = site && bounds(site);
+  const siteBox = siteBounds && {
+    x: Math.max(0, siteBounds.x - crop.x),
+    y: Math.max(0, siteBounds.y - crop.y),
+    w: Math.min(crop.w, siteBounds.x + siteBounds.w - crop.x) - Math.max(0, siteBounds.x - crop.x),
+    h: Math.min(crop.h, siteBounds.y + siteBounds.h - crop.y) - Math.max(0, siteBounds.y - crop.y),
+  };
+
   onProgress?.('Done', 1);
-  return { canvas: result, materials, zoneAt };
+  return { canvas: result, materials, zoneAt, toCanvas, northAngle: rotation, siteBox: siteBox && siteBox.w > 0 && siteBox.h > 0 ? siteBox : null };
 };

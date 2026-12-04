@@ -1617,6 +1617,7 @@ export const SelectionsPage: React.FC = () => {
         <ProjectPlanUploader
           ref={planUploaderRef}
           projectId={currentProject?.id || null}
+          projectName={currentProject?.name || null}
           zones={zones.map(z => ({ id: z.id, name: z.name }))}
           readOnly={isReadOnly}
           canDelete={canDelete}

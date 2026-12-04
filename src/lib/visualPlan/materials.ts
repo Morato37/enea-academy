@@ -110,7 +110,7 @@ export interface MaterialDef {
   tileM?: number;
   /** Placeholder painter to use when the texture file is missing. */
   fallback?: MaterialKey;
-  /** Drop shadow towards bottom-right (sizes in PDF points). */
+  /** Soft cast shadow, falling up and to the left (sizes in metres). */
   shadow?: { offset: number; blur: number; alpha: number };
   /** Darken towards the edge, gives tree crowns volume (PDF points). */
   edgeShade?: { radius: number; alpha: number; color?: [number, number, number] };
@@ -123,7 +123,7 @@ export interface MaterialDef {
   defaultMode: LayerMode;
 }
 
-const HEDGE_LOOK = { shadow: { offset: 4, blur: 4, alpha: 0.35 }, edgeShade: { radius: 3, alpha: 0.25 } };
+const HEDGE_LOOK = { shadow: { offset: 0.9, blur: 0.8, alpha: 0.3 }, edgeShade: { radius: 3, alpha: 0.25 } };
 const plant = (key: MaterialKey, label: string, swatch: string, group: MaterialGroup = 'planting', tileM = 4): MaterialDef =>
   ({ key, label, group, swatch, tileM, variation: 0.06, fallback: 'perennials', defaultMode: 'hatch' });
 const hard = (key: MaterialKey, label: string, swatch: string, tileM: number, fallback: MaterialKey = 'paving', group: MaterialGroup = 'paving'): MaterialDef =>
@@ -146,7 +146,7 @@ export const MATERIALS: MaterialDef[] = [
   hard('sand', 'Sand', '#d6c4a0', 4, 'paving', 'soil'),
   hard('gravelLawn', 'Stabilised gravel, light', '#dcd8ce', 3, 'paving', 'soil'),
   { key: 'reeds', group: 'planting', label: 'Reeds', swatch: '#9aa86a', tileM: 4, defaultMode: 'outline' },
-  { key: 'perennials', group: 'planting', label: 'Perennials & grasses', swatch: '#6e9650', tileM: 4, variation: 0.08, defaultMode: 'hatch' },
+  { key: 'perennials', group: 'planting', breakRepeat: true, label: 'Perennials & grasses', swatch: '#6e9650', tileM: 4, variation: 0.08, defaultMode: 'hatch' },
   { key: 'flowers', group: 'planting', label: 'Flowering perennials', swatch: '#8fa874', tileM: 10, variation: 0.06, fallback: 'perennials', defaultMode: 'hatch' },
   plant('hydrangeaGreen', 'Hydrangea (foliage)', '#8cc05a'),
   plant('hydrangeaPink', 'Hydrangea, pink', '#c070c8'),
@@ -194,25 +194,30 @@ export const MATERIALS: MaterialDef[] = [
   hard('woodGrey', 'Wood deck, grey', '#a8a098', 3, 'wood', 'wood'),
   hard('woodLight', 'Wood deck, light', '#b8a48c', 3, 'wood', 'wood'),
   hard('douglas', 'Douglas fir boards', '#e4dccf', 0.84, 'wood', 'wood'),
-  { key: 'stones', group: 'paving', label: 'Stepping stones / natural stone', swatch: '#ebe9e3', tileM: 3, defaultMode: 'small' },
+  {
+    key: 'stones', group: 'paving', label: 'Stepping stones / natural stone', swatch: '#ebe9e3', tileM: 3, defaultMode: 'small',
+    shadow: { offset: 0.12, blur: 0.12, alpha: 0.3 },
+  },
   { key: 'hedge', group: 'hedges', label: 'Hedge', swatch: '#3f6a2e', tileM: 3, defaultMode: 'hatch', ...HEDGE_LOOK },
   { key: 'taxus', group: 'hedges', label: 'Yew hedge (Taxus)', swatch: '#2f6a1e', tileM: 3, fallback: 'hedge', defaultMode: 'hatch', ...HEDGE_LOOK },
   { key: 'beech', group: 'hedges', label: 'Beech hedge (Fagus)', swatch: '#3a8a20', tileM: 3, fallback: 'hedge', defaultMode: 'hatch', ...HEDGE_LOOK },
   {
     key: 'building', group: 'building', label: 'Building', swatch: '#f6f6f3', defaultMode: 'outline',
-    shadow: { offset: 6, blur: 5, alpha: 0.3 }, keepLines: 0.45,
+    // White with a soft grey glow along the walls, like a rendered roof plan.
+    shadow: { offset: 1.2, blur: 1.0, alpha: 0.22 }, keepLines: 0.4,
+    edgeShade: { radius: 12, alpha: 0.45, color: [150, 152, 148] },
   },
   {
     key: 'treesExisting', group: 'plants', label: 'Trees (existing)', swatch: '#6f8f55', defaultMode: 'objects',
-    shadow: { offset: 7, blur: 6, alpha: 0.4 }, edgeShade: { radius: 6, alpha: 0.35 },
+    shadow: { offset: 1.2, blur: 1.0, alpha: 0.35 }, edgeShade: { radius: 6, alpha: 0.35 },
   },
   {
     key: 'shrubs', group: 'plants', label: 'Shrubs', swatch: '#4f7a3a', defaultMode: 'objects',
-    shadow: { offset: 4, blur: 4, alpha: 0.35 }, edgeShade: { radius: 3, alpha: 0.3 },
+    shadow: { offset: 0.6, blur: 0.5, alpha: 0.3 }, edgeShade: { radius: 3, alpha: 0.3 },
   },
   {
     key: 'trees', group: 'plants', label: 'Trees (new)', swatch: '#5d8a3e', defaultMode: 'objects',
-    shadow: { offset: 7, blur: 6, alpha: 0.4 }, edgeShade: { radius: 6, alpha: 0.35 },
+    shadow: { offset: 1.2, blur: 1.0, alpha: 0.35 }, edgeShade: { radius: 6, alpha: 0.35 },
   },
   { key: 'lines', group: 'lines', label: 'Lines (walls, edges)', swatch: '#6b6b66', defaultMode: 'fill' },
 ];

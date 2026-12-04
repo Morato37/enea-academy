@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  X, Loader2, Download, RotateCw, RefreshCw, Wand2, AlertCircle, Layers, RotateCcw, MousePointerClick, Undo2,
+  X, Loader2, Download, RotateCw, RefreshCw, Wand2, AlertCircle, Layers, RotateCcw, MousePointerClick, Undo2, Type, FileText,
 } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import type { PDFDocumentProxy } from 'pdfjs-dist/types/src/display/api';
@@ -13,13 +13,28 @@ import {
   GROUP_LABELS, LayerAssignment, LayerMode, MATERIALS, MATERIAL_BY_KEY, MaterialGroup, MaterialKey, defaultAssignment, loadOverrides,
   saveOverrides,
 } from '../../lib/visualPlan/materials';
+import {
+  LabelBox, PlanLabel, createVisualPlanSheet, loadLabels, planWithLabels, saveLabels,
+} from '../../lib/visualPlan/sheet';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 interface VisualPlanModalProps {
   pdfUrl: string;
   planName: string;
+  /** Project the plan belongs to – first part of the sheet's title line. */
+  projectName?: string | null;
   onClose: () => void;
+}
+
+/** A label being written or changed, and where its editor sits (% of the image). */
+interface LabelDraft {
+  id: string | null;
+  x: number;
+  y: number;
+  text: string;
+  left: number;
+  top: number;
 }
 
 const QUALITY: { key: string; label: string; scale: number }[] = [
@@ -75,7 +90,7 @@ interface Selection {
   highlightUrl: string;
 }
 
-export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planName, onClose }) => {
+export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planName, projectName, onClose }) => {
   const [phase, setPhase] = useState<Phase>('loading');
   const [progress, setProgress] = useState<{ message: string; fraction: number }>({ message: 'Loading PDF…', fraction: 0 });
   const [error, setError] = useState('');
@@ -95,6 +110,17 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
   const zoneEditsRef = useRef(zoneEdits);
   const [selection, setSelection] = useState<Selection | null>(null);
   const resultRef = useRef<VisualPlanResult | null>(null);
+  // Area names on the plan, remembered per plan like the area edits.
+  const [labels, setLabels] = useState<PlanLabel[]>(() => loadLabels(planKey));
+  const labelsRef = useRef(labels);
+  const labelBoxesRef = useRef<LabelBox[]>([]);
+  const [labelMode, setLabelMode] = useState(false);
+  const [labelDraft, setLabelDraft] = useState<LabelDraft | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [sheetTitle, setSheetTitle] = useState(() => [projectName?.trim() || planName, 'Design', 'Site plan'].join(' | '));
+  const [sheetPage, setSheetPage] = useState('1');
+  const [sheetNorth, setSheetNorth] = useState(true);
+  const [sheetBusy, setSheetBusy] = useState(false);
 
   const docRef = useRef<PDFDocumentProxy | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -102,6 +128,14 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
   const mountedRef = useRef(true);
 
   const busy = phase === 'loading' || phase === 'survey' || phase === 'generating';
+
+  /** Puts the labels on a copy of the plan and shows it (fast – no new render). */
+  const showWithLabels = useCallback(async (result: VisualPlanResult, list: PlanLabel[]) => {
+    const { canvas, boxes } = await planWithLabels(result.canvas, list, result.toCanvas);
+    canvasRef.current = canvas;
+    labelBoxesRef.current = boxes;
+    setImageUrl(canvas.toDataURL('image/jpeg', 0.92));
+  }, []);
 
   const generate = useCallback(async (planLayers: PlanLayer[], settings: RenderSettings) => {
     const doc = docRef.current;
@@ -125,8 +159,8 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
       });
       if (!mountedRef.current || run !== runRef.current) return;
       resultRef.current = result;
-      canvasRef.current = result.canvas;
-      setImageUrl(result.canvas.toDataURL('image/jpeg', 0.92));
+      await showWithLabels(result, labelsRef.current);
+      if (!mountedRef.current || run !== runRef.current) return;
       setDirty(false);
       setPhase('done');
     } catch (e: unknown) {
@@ -135,7 +169,7 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
       setError(e instanceof Error ? e.message : 'The visual plan could not be created.');
       setPhase('error');
     }
-  }, []);
+  }, [showWithLabels]);
 
   // Load PDF, read its layers and create a first image.
   useEffect(() => {
@@ -236,14 +270,30 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
     rerender({ ground: g });
   };
 
-  /** Click on the plan: select the area under the pointer. */
+  /** Click on the plan: edit a label, place a new one, or select the area under the pointer. */
   const pickZone = (e: React.MouseEvent<HTMLImageElement>) => {
     const result = resultRef.current;
     if (busy || !result) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const fx = (e.clientX - rect.left) / rect.width;
     const fy = (e.clientY - rect.top) / rect.height;
-    const zone = result.zoneAt(fx * result.canvas.width, fy * result.canvas.height);
+    const cx = fx * result.canvas.width;
+    const cy = fy * result.canvas.height;
+    const pad = result.canvas.width * 0.004;
+    const hit = labelBoxesRef.current.find(b => cx >= b.x - pad && cx <= b.x + b.w + pad && cy >= b.y - pad && cy <= b.y + b.h + pad);
+    if (hit || labelMode) {
+      setSelection(null);
+      const label = hit && labels.find(l => l.id === hit.id);
+      if (label) {
+        setLabelDraft({ id: label.id, x: label.x, y: label.y, text: label.text, left: fx * 100, top: fy * 100 });
+      } else {
+        const zone = result.zoneAt(cx, cy);
+        if (zone) setLabelDraft({ id: null, x: zone.x, y: zone.y, text: '', left: fx * 100, top: fy * 100 });
+      }
+      return;
+    }
+    setLabelDraft(null);
+    const zone = result.zoneAt(cx, cy);
     if (!zone) return;
     setSelection({
       zone,
@@ -266,6 +316,55 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
     if (!selection || !selection.zone.editable || to === selection.zone.material) return;
     const { x, y, material } = selection.zone;
     applyZoneEdits([...zoneEdits, { x, y, from: material, to }]);
+  };
+
+  const applyLabels = (next: PlanLabel[]) => {
+    labelsRef.current = next;
+    setLabels(next);
+    saveLabels(planKey, next);
+    setLabelDraft(null);
+    if (resultRef.current) showWithLabels(resultRef.current, next);
+  };
+
+  const saveLabelDraft = () => {
+    if (!labelDraft) return;
+    const text = labelDraft.text.trim();
+    if (!text) {
+      if (labelDraft.id) applyLabels(labels.filter(l => l.id !== labelDraft.id));
+      else setLabelDraft(null);
+      return;
+    }
+    if (labelDraft.id) {
+      applyLabels(labels.map(l => (l.id === labelDraft.id ? { ...l, text } : l)));
+    } else {
+      const id = `l${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+      applyLabels([...labels, { id, x: labelDraft.x, y: labelDraft.y, text }]);
+    }
+  };
+
+  const downloadSheet = async () => {
+    const result = resultRef.current;
+    if (!result) return;
+    setSheetBusy(true);
+    try {
+      const doc = await createVisualPlanSheet({
+        canvas: result.canvas,
+        labels,
+        toCanvas: result.toCanvas,
+        siteBox: result.siteBox,
+        subtitle: sheetTitle,
+        pageNumber: sheetPage,
+        northAngle: sheetNorth ? result.northAngle : null,
+      });
+      const stamp = new Date().toISOString().slice(2, 10).replace(/-/g, '');
+      doc.save(`${stamp}_${(projectName?.trim() || planName).replace(/[^\p{L}\p{N}_-]+/gu, '_')}_Site_plan.pdf`);
+      setSheetOpen(false);
+    } catch (e) {
+      console.error('Visual plan sheet failed:', e);
+      setError('The A3 sheet could not be created.');
+    } finally {
+      setSheetBusy(false);
+    }
   };
 
   const toggleAccents = () => {
@@ -380,6 +479,65 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
             </button>
           )}
           <button
+            onClick={() => { setLabelMode(v => !v); setSelection(null); setLabelDraft(null); }}
+            disabled={phase !== 'done'}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg transition-colors disabled:opacity-50 ${
+              labelMode ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-gray-100 hover:bg-gray-200 text-gray-700'
+            }`}
+            title="Click on the plan to place an area name, e.g. “Lake garden”"
+          >
+            <Type className="w-3.5 h-3.5" />
+            Add label
+          </button>
+          <div className="relative">
+            <button
+              onClick={() => setSheetOpen(v => !v)}
+              disabled={phase !== 'done'}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs rounded-lg transition-colors disabled:opacity-50"
+              title="Booklet page: the plan with enea header, labels and north arrow"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              A3 sheet
+            </button>
+            {sheetOpen && (
+              <div className="absolute right-0 top-full mt-2 z-20 w-80 bg-white rounded-lg shadow-xl border border-gray-200 p-3 text-xs space-y-2.5">
+                <label className="block">
+                  <span className="text-gray-500">Title line</span>
+                  <input
+                    value={sheetTitle}
+                    onChange={e => setSheetTitle(e.target.value)}
+                    className="mt-1 w-full px-2 py-1.5 border border-gray-200 rounded-md focus:outline-none focus:ring-1 focus:ring-emerald-400"
+                  />
+                </label>
+                <div className="flex items-end gap-3">
+                  <label className="block w-20">
+                    <span className="text-gray-500">Page</span>
+                    <input
+                      value={sheetPage}
+                      onChange={e => setSheetPage(e.target.value)}
+                      className="mt-1 w-full px-2 py-1.5 border border-gray-200 rounded-md focus:outline-none focus:ring-1 focus:ring-emerald-400"
+                    />
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 pb-2 text-gray-700 cursor-pointer select-none" title="Assumes north is up on the CAD sheet">
+                    <input type="checkbox" checked={sheetNorth} onChange={e => setSheetNorth(e.target.checked)} className="accent-emerald-600" />
+                    North arrow
+                  </label>
+                </div>
+                <p className="text-[11px] text-gray-400">
+                  A3 landscape, framed around the garden. Labels: use “Add label” first.
+                </p>
+                <button
+                  onClick={downloadSheet}
+                  disabled={sheetBusy}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-cyan-600 hover:bg-cyan-700 text-white rounded-lg transition-colors disabled:opacity-50"
+                >
+                  {sheetBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                  Download PDF
+                </button>
+              </div>
+            )}
+          </div>
+          <button
             onClick={download}
             disabled={phase !== 'done'}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-cyan-600 hover:bg-cyan-700 text-white text-xs rounded-lg transition-colors disabled:opacity-50"
@@ -406,9 +564,49 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
                 src={imageUrl}
                 alt={`Visual plan ${planName}`}
                 onClick={pickZone}
-                className={`max-w-full max-h-[calc(100vh-7rem)] object-contain rounded-lg shadow-2xl transition-opacity ${busy ? 'opacity-40' : 'cursor-crosshair'}`}
-                title="Click an area to change its material"
+                className={`max-w-full max-h-[calc(100vh-7rem)] object-contain rounded-lg shadow-2xl transition-opacity ${busy ? 'opacity-40' : labelMode ? 'cursor-text' : 'cursor-crosshair'}`}
+                title={labelMode ? 'Click where the label should go' : 'Click an area to change its material, or a label to edit it'}
               />
+              {labelDraft && (
+                <div
+                  className="absolute z-10 bg-white rounded-lg shadow-xl border border-gray-200 p-3 w-64 text-xs"
+                  style={{
+                    left: `${Math.min(labelDraft.left, 72)}%`,
+                    top: `${Math.min(labelDraft.top, 70)}%`,
+                    transform: 'translate(8px, 8px)',
+                  }}
+                  onClick={e => e.stopPropagation()}
+                >
+                  <div className="text-[10px] uppercase tracking-wide text-gray-400 mb-1">{labelDraft.id ? 'Edit label' : 'New label'}</div>
+                  <textarea
+                    autoFocus
+                    rows={2}
+                    value={labelDraft.text}
+                    onChange={e => setLabelDraft({ ...labelDraft, text: e.target.value })}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) saveLabelDraft();
+                      if (e.key === 'Escape') { e.stopPropagation(); setLabelDraft(null); }
+                    }}
+                    placeholder="e.g. Lake garden"
+                    className="w-full px-2 py-1.5 border border-gray-200 rounded-md resize-none focus:outline-none focus:ring-1 focus:ring-emerald-400"
+                  />
+                  <p className="text-[10px] text-gray-400 mt-0.5">New line for a second row. Ctrl/⌘ + Enter saves.</p>
+                  <div className="flex items-center justify-between mt-2">
+                    {labelDraft.id ? (
+                      <button
+                        onClick={() => applyLabels(labels.filter(l => l.id !== labelDraft.id))}
+                        className="text-red-600 hover:text-red-700"
+                      >
+                        Remove
+                      </button>
+                    ) : <span />}
+                    <div className="flex gap-2">
+                      <button onClick={() => setLabelDraft(null)} className="px-2 py-1 rounded-md text-gray-600 hover:bg-gray-100">Cancel</button>
+                      <button onClick={saveLabelDraft} className="px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white">Save</button>
+                    </div>
+                  </div>
+                </div>
+              )}
               {selection?.highlightUrl && (
                 <img
                   src={selection.highlightUrl}
