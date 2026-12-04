@@ -418,10 +418,10 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
               )}
               {selection && (
                 <div
-                  className="absolute z-10 bg-white rounded-lg shadow-xl border border-gray-200 p-3 w-80 text-xs"
+                  className="absolute z-10 bg-white rounded-lg shadow-xl border border-gray-200 p-3 w-96 text-xs"
                   style={{
-                    left: `${Math.min(selection.left, 62)}%`,
-                    top: `${Math.min(selection.top, 45)}%`,
+                    left: `${Math.min(selection.left, 56)}%`,
+                    top: `${Math.min(selection.top, 25)}%`,
                     transform: 'translate(8px, 8px)',
                   }}
                   onClick={e => e.stopPropagation()}
@@ -444,8 +444,8 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
                       No area is drawn here. Choose the ground (lawn or neutral) at the top of the window.
                     </p>
                   ) : (
-                    <div className="max-h-80 overflow-y-auto -mx-1 px-1">
-                      <div className="text-gray-500 mb-1">Change to</div>
+                    <div className="max-h-[min(30rem,60vh)] overflow-y-auto -mx-1 px-1">
+                      <div className="text-gray-500 mb-1">Change to · {EDITABLE_MATERIALS.length} materials, scroll for more</div>
                       {PICKER_GROUPS.map(([group, mats]) => (
                         <div key={group} className="mb-2">
                           <div className="text-[10px] uppercase tracking-wide text-gray-400 mb-1">{GROUP_LABELS[group]}</div>
@@ -454,7 +454,7 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
                               <button
                                 key={m.key}
                                 onClick={() => changeZone(m.key)}
-                                className={`group text-left rounded-md p-0.5 border transition-colors ${
+                                className={`group self-start text-left rounded-md p-0.5 border transition-colors ${
                                   m.key === selection.zone.material ? 'border-emerald-500 bg-emerald-50' : 'border-transparent hover:border-gray-300'
                                 }`}
                                 title={m.label}
@@ -463,7 +463,7 @@ export const VisualPlanModal: React.FC<VisualPlanModalProps> = ({ pdfUrl, planNa
                                   className="block w-full aspect-square rounded bg-cover bg-center"
                                   style={{ backgroundColor: m.swatch, backgroundImage: `url(${thumbUrl(m.key)})` }}
                                 />
-                                <span className="block mt-0.5 text-[10px] leading-tight text-gray-600 line-clamp-2">{m.label}</span>
+                                <span className="block mt-0.5 text-[10px] leading-tight text-gray-600 line-clamp-2 hyphens-auto" lang="en">{m.label}</span>
                               </button>
                             ))}
                           </div>

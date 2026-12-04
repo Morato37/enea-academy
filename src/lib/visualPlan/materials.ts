@@ -3,6 +3,8 @@
 
 export type MaterialKey =
   | 'lawn'
+  | 'lawnLush'
+  | 'moss'
   | 'water'
   | 'pool'
   | 'meadow'
@@ -10,6 +12,7 @@ export type MaterialKey =
   | 'bark'
   | 'marl'
   | 'sand'
+  | 'gravelLawn'
   | 'reeds'
   | 'perennials'
   | 'flowers'
@@ -27,20 +30,31 @@ export type MaterialKey =
   | 'groundcover'
   | 'ivy'
   | 'greenRoof'
+  | 'lavender'
+  | 'catmint'
   | 'pennisetum'
   | 'hakonechloa'
   | 'miscanthus'
   | 'calamagrostis'
+  | 'carex'
   | 'paving'
   | 'gravelWhite'
   | 'gravelGrey'
   | 'asphalt'
+  | 'concrete'
   | 'slabs'
   | 'slabsLight'
+  | 'concretePavers'
+  | 'sandstone'
+  | 'tiles'
   | 'pavers'
   | 'wildStone'
   | 'stonePaving'
   | 'cobbles'
+  | 'granite'
+  | 'pebbles'
+  | 'quarryStone'
+  | 'dryStone'
   | 'polygonal'
   | 'crazyPaving'
   | 'limestone'
@@ -123,11 +137,14 @@ export const MATERIALS: MaterialDef[] = [
     key: 'pool', group: 'water', breakRepeat: true, label: 'Pool', swatch: '#a8d2e4', tileM: 5, fallback: 'water', defaultMode: 'outline',
     edgeShade: { radius: 4, alpha: 0.45, color: [40, 70, 85] },
   },
+  { key: 'lawnLush', group: 'ground', breakRepeat: true, label: 'Lawn, lush', swatch: '#7aa43e', tileM: 12, variation: 0.14, fallback: 'lawn', defaultMode: 'hatch' },
   { key: 'meadow', group: 'ground', breakRepeat: true, label: 'Wildflower meadow', swatch: '#9cc46a', tileM: 7, variation: 0.1, defaultMode: 'hatch' },
+  { key: 'moss', group: 'ground', breakRepeat: true, label: 'Moss / shade lawn', swatch: '#6e8a3a', tileM: 6, variation: 0.1, fallback: 'lawn', defaultMode: 'hatch' },
   hard('soil', 'Soil', '#7a6e66', 4, 'paving', 'soil'),
   hard('bark', 'Bark mulch', '#6b6259', 3, 'paving', 'soil'),
   hard('marl', 'Marl / hoggin', '#8c7a6e', 4, 'paving', 'soil'),
   hard('sand', 'Sand', '#d6c4a0', 4, 'paving', 'soil'),
+  hard('gravelLawn', 'Stabilised gravel, light', '#dcd8ce', 3, 'paving', 'soil'),
   { key: 'reeds', group: 'planting', label: 'Reeds', swatch: '#9aa86a', tileM: 4, defaultMode: 'outline' },
   { key: 'perennials', group: 'planting', label: 'Perennials & grasses', swatch: '#6e9650', tileM: 4, variation: 0.08, defaultMode: 'hatch' },
   { key: 'flowers', group: 'planting', label: 'Flowering perennials', swatch: '#8fa874', tileM: 10, variation: 0.06, fallback: 'perennials', defaultMode: 'hatch' },
@@ -145,20 +162,31 @@ export const MATERIALS: MaterialDef[] = [
   plant('groundcover', 'Ground cover, mixed', '#3e7a30'),
   plant('ivy', 'Ivy / dark ground cover', '#3a5028'),
   plant('greenRoof', 'Green roof / sedum', '#86a860'),
+  plant('lavender', 'Lavender', '#7a6ac0', 'planting', 2),
+  plant('catmint', 'Catmint (Nepeta)', '#88a84a'),
   plant('pennisetum', 'Pennisetum', '#5a9a30', 'grasses'),
   plant('hakonechloa', 'Hakonechloa', '#6ab030', 'grasses'),
   plant('miscanthus', 'Miscanthus / Stipa', '#7ab040', 'grasses'),
   plant('calamagrostis', 'Calamagrostis', '#9aba78', 'grasses'),
+  plant('carex', 'Carex / fine grass', '#5aa030', 'grasses', 3),
   { key: 'paving', group: 'paving', breakRepeat: true, label: 'Gravel, light grey', swatch: '#a5a39d', tileM: 3, defaultMode: 'hatch' },
   hard('gravelWhite', 'Gravel, white', '#e2e0da', 2),
   hard('gravelGrey', 'Gravel, grey', '#a8a6a0', 3),
   hard('asphalt', 'Asphalt', '#c8d4cc', 4),
+  hard('concrete', 'Concrete, smooth', '#b4b6ba', 4, 'slabs'),
   { key: 'slabs', group: 'paving', label: 'Stone slabs', swatch: '#d8d6d0', tileM: 3, defaultMode: 'hatch' },
   hard('slabsLight', 'Concrete slabs, light', '#dfe8ee', 4, 'slabs'),
+  hard('concretePavers', 'Concrete pavers, grey', '#c4c4c4', 4, 'slabs'),
+  hard('sandstone', 'Sandstone slabs', '#e2e0d2', 4, 'slabs'),
+  hard('tiles', 'Tiles, light', '#e6e6e4', 5, 'slabs'),
   { key: 'pavers', group: 'paving', label: 'Stone pavers, stretcher bond', swatch: '#e9e9e7', tileM: 3.56, fallback: 'slabs', defaultMode: 'hatch' },
   hard('wildStone', 'Natural stone setts', '#9aa6aa', 3),
   hard('stonePaving', 'Stone paving', '#9aa4a8', 3),
   hard('cobbles', 'Cobblestones', '#9a9a98', 3),
+  hard('granite', 'Granite setts', '#8e8e8c', 1.3),
+  hard('pebbles', 'Pebble paving', '#c4c0bc', 2),
+  hard('quarryStone', 'Quarry stone, grey', '#a0a2a4', 3),
+  hard('dryStone', 'Dry stone, rustic', '#bca88c', 3),
   hard('polygonal', 'Crazy paving, grey', '#9eb0b0', 4, 'slabs'),
   hard('crazyPaving', 'Crazy paving, concrete', '#cfcfcc', 1.05, 'slabs'),
   hard('limestone', 'Limestone slabs', '#ddd6cc', 2.58, 'slabs'),
