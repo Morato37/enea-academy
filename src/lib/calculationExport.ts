@@ -77,6 +77,11 @@ const formatPlantDetails = (selection: UserSelection, language: 'de' | 'en', has
     }
   }
 
+  if (!selection.plant?.category_tree && (selection.plant?.category_shrub || selection.plant?.category_climbing_plant)) {
+    const { heightCm } = getShrubSalesDetails(selection.notes);
+    if (heightCm !== undefined) details.push(`Height: ${heightCm} cm`);
+  }
+
   return details.join(' · ');
 };
 

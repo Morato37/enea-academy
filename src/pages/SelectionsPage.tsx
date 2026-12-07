@@ -111,6 +111,8 @@ const SelectionCard: React.FC<SelectionCardProps> = ({
   const currentZone = zones.find(z => z.id === selection.zone_id);
   const isShrub = !!selection.plant?.category_shrub;
   const isTree = !!selection.plant?.category_tree;
+  const isClimbing = !!selection.plant?.category_climbing_plant;
+  const needsHeight = !isTree && (isShrub || isClimbing);
   const shrubDetails = getShrubSalesDetails(selection.notes);
   const savedTreeDetails = getTreeSalesDetails(selection.notes);
   const treeDetails = savedTreeDetails.heightCm !== undefined
@@ -313,6 +315,31 @@ const SelectionCard: React.FC<SelectionCardProps> = ({
                 aria-label="Linear meters"
               />
             </div>
+          )}
+          {needsHeight && !readOnly && onShrubSalesChange && (
+            <div className="mt-2 flex items-center gap-2" onClick={event => event.stopPropagation()}>
+              <label className="text-xs font-medium text-gray-600 whitespace-nowrap" htmlFor={`plant-height-${selection.id}`}>Height</label>
+              <div className="flex min-w-0 flex-1 items-center gap-1">
+                <input
+                  id={`plant-height-${selection.id}`}
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={shrubDetails.heightCm ?? ''}
+                  onChange={event => {
+                    const value = event.target.value === '' ? undefined : Number(event.target.value);
+                    onShrubSalesChange({ ...shrubDetails, heightCm: value });
+                  }}
+                  className="w-24 rounded border border-gray-200 px-2 py-1 text-xs text-right text-gray-700 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                  placeholder="Height"
+                  aria-label="Plant height in centimetres"
+                />
+                <span className="text-xs text-gray-500">cm</span>
+              </div>
+            </div>
+          )}
+          {needsHeight && readOnly && shrubDetails.heightCm !== undefined && (
+            <p className="mt-2 text-xs text-gray-500">Height: {shrubDetails.heightCm} cm</p>
           )}
           {isShrub && readOnly && (shrubDetails.form || shrubDetails.linearMeters !== undefined) && (
             <p className="mt-2 text-xs text-gray-500">
