@@ -48,7 +48,7 @@ function loadImage(src: string): Promise<HTMLImageElement> {
  * picture is fetched again through the image search's Edge Function "proxy-image-download"
  * (same Supabase project), which adds the CORS headers.
  */
-async function loadImageForCanvas(src: string): Promise<{ img: HTMLImageElement; release: () => void }> {
+export async function loadImageForCanvas(src: string): Promise<{ img: HTMLImageElement; release: () => void }> {
   try {
     return { img: await loadImage(src), release: () => {} };
   } catch (directError) {

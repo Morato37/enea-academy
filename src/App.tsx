@@ -22,6 +22,8 @@ import { TicketsPage } from './pages/TicketsPage';
 import { TreeBenefitsPage } from './pages/TreeBenefitsPage';
 import { BloomCalendarListPage } from './pages/BloomCalendarListPage';
 import { BloomCalendarEditorPage } from './pages/BloomCalendarEditorPage';
+import { BookletCoverListPage } from './pages/BookletCoverListPage';
+import { BookletCoverEditorPage } from './pages/BookletCoverEditorPage';
 import { LibraryPage } from './pages/LibraryPage';
 import { PlantingPlanPage } from './pages/PlantingPlanPage';
 
@@ -179,6 +181,22 @@ const AppContent: React.FC = () => {
                   <ProtectedRoute>
                     <BloomCalendarEditorPage />
                   </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/booklet-cover"
+                element={
+                  <AdminRoute>
+                    <BookletCoverListPage />
+                  </AdminRoute>
+                }
+              />
+              <Route
+                path="/booklet-cover/:id"
+                element={
+                  <AdminRoute>
+                    <BookletCoverEditorPage />
+                  </AdminRoute>
                 }
               />
               <Route path="*" element={<Navigate to="/" replace />} />
