@@ -834,6 +834,17 @@ export const PlantDetailPage: React.FC = () => {
                     </label>
                   </div>
                 )}
+                {plant.category_perennial && (
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={plant.dry_structure || false}
+                      onChange={(e) => setPlant({ ...plant, dry_structure: e.target.checked })}
+                      className="w-4 h-4 text-green-600 border-gray-300 rounded focus:ring-green-500"
+                    />
+                    <span className="text-sm text-gray-900">Dry structure</span>
+                  </label>
+                )}
               </div>
             </div>
 

@@ -38,6 +38,7 @@ const defaultFilters: PlantFilterState = {
   treeOfTheFutureFlooding: false,
   treeOfTheFutureSalt: false,
   naturalisticPlantingDesign: false,
+  dryStructure: false,
   gardenStyles: [],
 };
 
@@ -355,6 +356,10 @@ export const PlantsPageProvider: React.FC<{ children: ReactNode }> = ({ children
 
     if (filters.naturalisticPlantingDesign) {
       filtered = filtered.filter((plant) => plant.layer && plant.layer.trim() !== '');
+    }
+
+    if (filters.dryStructure) {
+      filtered = filtered.filter((plant) => plant.dry_structure === true);
     }
 
     if (filters.leafPersistence.length > 0) {
