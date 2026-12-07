@@ -28,6 +28,7 @@ const ATTRIBUTE_FILTER_GROUPS: Array<{ label: string; fields: (keyof Plant)[] }>
   { label: 'Climate zones', fields: ['zone_1a', 'zone_1b', 'zone_2a', 'zone_2b', 'zone_3a', 'zone_3b', 'zone_4a', 'zone_4b', 'zone_5a', 'zone_5b', 'zone_6a', 'zone_6b', 'zone_7a', 'zone_7b', 'zone_8a', 'zone_8b', 'zone_9a', 'zone_9b', 'zone_10a', 'zone_10b'] },
   { label: 'Seasonal colors', fields: ['color_jan', 'color_feb', 'color_mar', 'color_apr', 'color_may', 'color_jun', 'color_jul', 'color_aug', 'color_sep', 'color_oct', 'color_nov', 'color_dec', 'color2_jan', 'color2_feb', 'color2_mar', 'color2_apr', 'color2_may', 'color2_jun', 'color2_jul', 'color2_aug', 'color2_sep', 'color2_oct', 'color2_nov', 'color2_dec'] },
   { label: 'Tree of the Future', fields: ['tree_of_the_future', 'tree_of_the_future_drought', 'tree_of_the_future_flooding', 'tree_of_the_future_salt'] },
+  { label: 'Perennials', fields: ['dry_structure'] },
   { label: 'Garden styles', fields: ['garden_style_new_japanese', 'garden_style_alpine', 'garden_style_residential', 'garden_style_mediterranean', 'garden_style_swiss_farmhouse', 'garden_style_wild'] },
   { label: 'Characteristics', fields: ['invasive_countries', 'characteristic_evergreen', 'characteristic_deciduous', 'characteristic_native', 'characteristic_butterflies', 'characteristic_bees', 'characteristic_honeybees', 'characteristic_bumblebees', 'characteristic_hoverflies', 'characteristic_beetles', 'characteristic_birds'] },
 ];

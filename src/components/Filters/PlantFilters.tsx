@@ -18,6 +18,7 @@ export interface PlantFilterState {
   treeOfTheFutureFlooding: boolean;
   treeOfTheFutureSalt: boolean;
   naturalisticPlantingDesign: boolean;
+  dryStructure: boolean;
   gardenStyles: string[];
 }
 
@@ -400,6 +401,7 @@ export const PlantFilters: React.FC<PlantFiltersProps> = ({ filters, onFilterCha
           if (!values.includes('perennial')) {
             next.naturalisticPlantingDesign = false;
             next.layers = [];
+            next.dryStructure = false;
           }
           onFilterChange(next);
         }}
@@ -415,6 +417,15 @@ export const PlantFilters: React.FC<PlantFiltersProps> = ({ filters, onFilterCha
               className="w-5 h-5 rounded border-gray-300 bg-white text-cyan-600 focus:ring-cyan-500 focus:ring-offset-0"
             />
             <span className="text-sm font-medium text-gray-900">Matrix Approach</span>
+          </label>
+          <label className="flex items-center gap-3 cursor-pointer p-3 mt-2 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors">
+            <input
+              type="checkbox"
+              checked={filters.dryStructure}
+              onChange={(e) => onFilterChange({ ...filters, dryStructure: e.target.checked })}
+              className="w-5 h-5 rounded border-gray-300 bg-white text-cyan-600 focus:ring-cyan-500 focus:ring-offset-0"
+            />
+            <span className="text-sm font-medium text-gray-900">Dry structure</span>
           </label>
         </div>
       )}

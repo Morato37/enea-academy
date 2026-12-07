@@ -125,6 +125,7 @@ export interface Plant {
   tree_of_the_future_drought?: boolean;
   tree_of_the_future_flooding?: boolean;
   tree_of_the_future_salt?: boolean;
+  dry_structure?: boolean;
   layer?: string;
 
   // Garden styles
