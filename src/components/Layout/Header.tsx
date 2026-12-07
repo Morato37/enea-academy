@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ShoppingCart, LogOut, Settings, Map, Info, Ticket, TreePine, Flower, Library, ChevronDown, Leaf, X, Grid3x3, Share2 } from 'lucide-react';
+import { ShoppingCart, LogOut, Settings, Map, Info, Ticket, TreePine, Flower, Library, ChevronDown, Leaf, X, Grid3x3, Share2, BookOpen } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useSelections } from '../../contexts/SelectionsContext';
 import { useAdminTicketAlerts } from '../../hooks/useAdminTicketAlerts';
@@ -63,6 +63,7 @@ export const Header: React.FC = () => {
     location.pathname.startsWith('/plant/') ||
     location.pathname === '/bluehkalender' ||
     location.pathname.startsWith('/bluehkalender') ||
+    location.pathname.startsWith('/booklet-cover') ||
     location.pathname === '/tree-benefits' ||
     location.pathname === '/planting-plan';
 
@@ -129,6 +130,16 @@ export const Header: React.FC = () => {
                       >
                         <Flower className="w-4 h-4 mr-3 text-gray-400" />
                         Bloom Calendar
+                      </Link>
+                    )}
+                    {user && (
+                      <Link
+                        to="/booklet-cover"
+                        className="flex items-center px-4 py-2.5 text-sm text-gray-700 hover:bg-cyan-50 hover:text-cyan-600 transition-colors"
+                        onClick={() => setPlantsMenuOpen(false)}
+                      >
+                        <BookOpen className="w-4 h-4 mr-3 text-gray-400" />
+                        Booklet Cover
                       </Link>
                     )}
                     <Link
@@ -270,6 +281,16 @@ export const Header: React.FC = () => {
                     >
                       <Flower className="mr-3 h-4 w-4 text-gray-400" />
                       Bloom Calendar
+                    </Link>
+                  )}
+                  {user && (
+                    <Link
+                      to="/booklet-cover"
+                      onClick={() => setMobilePlantsOpen(false)}
+                      className="flex items-center px-4 py-3 text-sm font-medium text-gray-700 transition-colors hover:bg-cyan-50 hover:text-cyan-700"
+                    >
+                      <BookOpen className="mr-3 h-4 w-4 text-gray-400" />
+                      Booklet Cover
                     </Link>
                   )}
                   <Link
