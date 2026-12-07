@@ -132,7 +132,7 @@ export const Header: React.FC = () => {
                         Bloom Calendar
                       </Link>
                     )}
-                    {user && (
+                    {isAdmin && (
                       <Link
                         to="/booklet-cover"
                         className="flex items-center px-4 py-2.5 text-sm text-gray-700 hover:bg-cyan-50 hover:text-cyan-600 transition-colors"
@@ -283,7 +283,7 @@ export const Header: React.FC = () => {
                       Bloom Calendar
                     </Link>
                   )}
-                  {user && (
+                  {isAdmin && (
                     <Link
                       to="/booklet-cover"
                       onClick={() => setMobilePlantsOpen(false)}

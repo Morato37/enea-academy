@@ -186,17 +186,17 @@ const AppContent: React.FC = () => {
               <Route
                 path="/booklet-cover"
                 element={
-                  <ProtectedRoute>
+                  <AdminRoute>
                     <BookletCoverListPage />
-                  </ProtectedRoute>
+                  </AdminRoute>
                 }
               />
               <Route
                 path="/booklet-cover/:id"
                 element={
-                  <ProtectedRoute>
+                  <AdminRoute>
                     <BookletCoverEditorPage />
-                  </ProtectedRoute>
+                  </AdminRoute>
                 }
               />
               <Route path="*" element={<Navigate to="/" replace />} />
