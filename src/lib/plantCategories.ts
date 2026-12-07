@@ -11,6 +11,7 @@ export type ShrubForm = 'wave' | 'hedge';
 export interface ShrubSalesDetails {
   form: ShrubForm | '';
   linearMeters?: number;
+  heightCm?: number;
 }
 
 export interface TreeSalesDetails {
@@ -28,6 +29,7 @@ export function getShrubSalesDetails(notes?: string | null): ShrubSalesDetails {
     return {
       form: parsed.form === 'wave' || parsed.form === 'hedge' ? parsed.form : '',
       linearMeters: typeof parsed.linearMeters === 'number' ? parsed.linearMeters : undefined,
+      heightCm: typeof parsed.heightCm === 'number' ? parsed.heightCm : undefined,
     };
   } catch {
     return { form: '' };
@@ -59,11 +61,12 @@ export function setShrubSalesDetails(
   details: ShrubSalesDetails,
 ): string | null {
   const remaining = (notes || '').split('\n').filter(value => !value.startsWith(SHRUB_SALES_MARKER)).join('\n').trim();
-  const hasDetails = details.form || details.linearMeters !== undefined;
+  const hasDetails = details.form || details.linearMeters !== undefined || details.heightCm !== undefined;
   if (!hasDetails) return remaining || null;
   const payload = JSON.stringify({
     form: details.form || undefined,
     linearMeters: details.linearMeters,
+    heightCm: details.heightCm,
   });
   return [remaining, `${SHRUB_SALES_MARKER}${payload}`].filter(Boolean).join('\n');
 }
