@@ -4,7 +4,7 @@ import { loadImageForCanvas } from '../pdf';
 import { applyBrandFonts, preloadBrandFonts } from '../pdfFonts';
 
 /**
- * Booklet cover, A4 landscape, after the enea booklet template:
+ * Booklet cover, landscape, after the enea booklet template (layout in A4 mm; the PDF is A3):
  *   picture over the whole page (dark grey #404041 without a picture),
  *   "enea landscape design" logo top right,
  *   project name, "document type - date" and location right-aligned at about two thirds height,
@@ -44,7 +44,9 @@ const TITLE = { size: 25.5, baseline: 138.8 };
 const LINE2 = { size: 13, baseline: 148.9 };
 const LINE3 = { size: 13, baseline: 154.2 };
 const FOOTER = { markH: 2.5, markBottom: 201.0, textSize: 6.5, textBaseline: 200.8, gap: 1.6 };
-const PDF_DPI = 220;
+/** The PDF is A3 landscape; the layout above is in A4 mm and is scaled up. */
+const PDF_PAGE = { w: 420, h: 297 };
+const PDF_DPI = 200;
 
 const LOGO_URL = '/enea-logo%20copy.png'; // "enea landscape design", grey on transparent
 const MARK_URL = '/enea-mark.png'; // "enea", grey on transparent
@@ -237,56 +239,65 @@ export async function exportCoverPng(data: CoverData): Promise<string | null> {
 
 // --- PDF ---------------------------------------------------------------------------------------
 
-/** A4 landscape PDF with the picture embedded as JPEG and the text as real (selectable) text. */
+/**
+ * A3 landscape PDF (420 × 297 mm) with the picture embedded as JPEG and the text as real
+ * (selectable) text. A3 has the same proportions as A4, so the A4 layout is scaled by S.
+ */
 export async function exportCoverPdf(data: CoverData): Promise<string | null> {
   const assets = await loadCoverAssets(data.imageUrl);
   try {
-    const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+    const S = PDF_PAGE.w / PAGE_W;
+    const W = PDF_PAGE.w;
+    const H = PDF_PAGE.h;
+    const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a3' });
     const branded = (await preloadBrandFonts()) && applyBrandFonts(doc);
 
     doc.setFillColor(64, 64, 65);
-    doc.rect(0, 0, PAGE_W, PAGE_H, 'F');
+    doc.rect(0, 0, W, H, 'F');
     if (assets.image) {
-      const c = coverCrop(assets.image, PAGE_W / PAGE_H);
+      const c = coverCrop(assets.image, W / H);
       const canvas = document.createElement('canvas');
-      canvas.width = Math.round((PAGE_W / 25.4) * PDF_DPI);
-      canvas.height = Math.round((PAGE_H / 25.4) * PDF_DPI);
+      canvas.width = Math.round((W / 25.4) * PDF_DPI);
+      canvas.height = Math.round((H / 25.4) * PDF_DPI);
       const ctx = canvas.getContext('2d');
       if (ctx) {
         ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(assets.image, c.sx, c.sy, c.sw, c.sh, 0, 0, canvas.width, canvas.height);
-        doc.addImage(canvas.toDataURL('image/jpeg', 0.9), 'JPEG', 0, 0, PAGE_W, PAGE_H);
+        doc.addImage(canvas.toDataURL('image/jpeg', 0.9), 'JPEG', 0, 0, W, H);
       }
     }
     if (data.shade > 0) {
       doc.saveGraphicsState();
       doc.setGState(new GState({ opacity: Math.min(80, data.shade) / 100 }));
       doc.setFillColor(0, 0, 0);
-      doc.rect(0, 0, PAGE_W, PAGE_H, 'F');
+      doc.rect(0, 0, W, H, 'F');
       doc.restoreGraphicsState();
     }
 
     if (assets.logo) {
-      const w = LOGO.h * assets.logo.ratio;
-      doc.addImage(assets.logo.canvas.toDataURL('image/png'), 'PNG', RIGHT - w, LOGO.top, w, LOGO.h);
+      const h = LOGO.h * S;
+      const w = h * assets.logo.ratio;
+      doc.addImage(assets.logo.canvas.toDataURL('image/png'), 'PNG', RIGHT * S - w, LOGO.top * S, w, h);
     }
 
     doc.setFont('helvetica', branded ? 'extralight' : 'normal');
     doc.setTextColor(255, 255, 255);
+    // Positions and sizes in the A4 layout's units; scaled to A3 here.
     const text = (value: string, sizePt: number, baselineMm: number, rightMm = TEXT_RIGHT, maxW = MAX_TEXT_W) => {
       if (!value) return;
-      doc.setFontSize(sizePt);
+      doc.setFontSize(sizePt * S);
       const width = doc.getTextWidth(value);
-      if (width > maxW) doc.setFontSize((sizePt * maxW) / width);
-      doc.text(value, rightMm, baselineMm, { align: 'right' });
+      if (width > maxW * S) doc.setFontSize((sizePt * S * maxW * S) / width);
+      doc.text(value, rightMm * S, baselineMm * S, { align: 'right' });
     };
     text(data.title.trim(), TITLE.size, TITLE.baseline);
     text(secondLine(data), LINE2.size, LINE2.baseline);
     text(data.location.trim(), LINE3.size, LINE3.baseline);
 
     if (assets.mark) {
-      const w = FOOTER.markH * assets.mark.ratio;
-      doc.addImage(assets.mark.canvas.toDataURL('image/png'), 'PNG', TEXT_RIGHT - w, FOOTER.markBottom - FOOTER.markH, w, FOOTER.markH);
+      const w = FOOTER.markH * assets.mark.ratio; // in A4 mm
+      doc.addImage(assets.mark.canvas.toDataURL('image/png'), 'PNG',
+        (TEXT_RIGHT - w) * S, (FOOTER.markBottom - FOOTER.markH) * S, w * S, FOOTER.markH * S);
       text(copyrightText(), FOOTER.textSize, FOOTER.textBaseline, TEXT_RIGHT - w - FOOTER.gap, 40);
     } else {
       text(`${copyrightText()} enea`, FOOTER.textSize, FOOTER.textBaseline, TEXT_RIGHT, 40);
