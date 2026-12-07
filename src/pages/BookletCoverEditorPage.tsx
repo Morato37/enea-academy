@@ -225,7 +225,7 @@ export const BookletCoverEditorPage: React.FC = () => {
           className="flex items-center gap-2 rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-700 disabled:opacity-50"
         >
           {exporting === 'pdf' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-          PDF (A4)
+          PDF (A3)
         </button>
         <button
           onClick={() => exportAs('png')}
