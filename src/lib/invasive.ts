@@ -2,14 +2,15 @@
  * Invasive species per country.
  *
  * plants_flat.invasive_countries holds the ISO codes of the countries whose list of invasive plants
- * contains the species (currently only the Swiss list). Warnings are shown only when the project
+ * contains the species (currently the Swiss and Italian lists). Warnings are shown only when the project
  * site is in such a country: a plant that is invasive in Switzerland is not flagged for a project
- * in Italy or the USA, which will get lists of their own.
+ * in Italy (which has its own list) or the USA.
  */
 
 /** Countries that have a list in the platform, with the label used in badges and exports. */
-export const INVASIVE_LISTS: { code: string; name: string }[] = [
-  { code: 'CH', name: 'Switzerland' },
+export const INVASIVE_LISTS: { code: string; name: string; labelDe: string }[] = [
+  { code: 'CH', name: 'Switzerland', labelDe: 'Invasiv in der Schweiz' },
+  { code: 'IT', name: 'Italy', labelDe: 'Invasiv in Italien' },
 ];
 
 export function countryName(code: string | null | undefined): string {
@@ -30,6 +31,6 @@ export function isInvasiveIn(
 /** "Invasive in Switzerland" (English) or "Invasiv in der Schweiz" (German). */
 export function invasiveLabel(country: string, language: 'de' | 'en' = 'en'): string {
   const c = country.toUpperCase();
-  if (language === 'de') return c === 'CH' ? 'Invasiv in der Schweiz' : `Invasiv (${c})`;
+  if (language === 'de') return INVASIVE_LISTS.find(l => l.code === c)?.labelDe ?? `Invasiv (${c})`;
   return `Invasive in ${countryName(c)}`;
 }
