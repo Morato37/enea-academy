@@ -132,7 +132,7 @@ export const Header: React.FC = () => {
                         Bloom Calendar
                       </Link>
                     )}
-                    {isAdmin && (
+                    {user && (
                       <Link
                         to="/booklet-cover"
                         className="flex items-center px-4 py-2.5 text-sm text-gray-700 hover:bg-cyan-50 hover:text-cyan-600 transition-colors"
@@ -142,14 +142,16 @@ export const Header: React.FC = () => {
                         Booklet Cover
                       </Link>
                     )}
-                    <Link
-                      to="/tree-benefits"
-                      className="flex items-center px-4 py-2.5 text-sm text-gray-700 hover:bg-cyan-50 hover:text-cyan-600 transition-colors"
-                      onClick={() => setPlantsMenuOpen(false)}
-                    >
-                      <TreePine className="w-4 h-4 mr-3 text-gray-400" />
-                      Tree Benefits
-                    </Link>
+                    {isAdmin && (
+                      <Link
+                        to="/tree-benefits"
+                        className="flex items-center px-4 py-2.5 text-sm text-gray-700 hover:bg-cyan-50 hover:text-cyan-600 transition-colors"
+                        onClick={() => setPlantsMenuOpen(false)}
+                      >
+                        <TreePine className="w-4 h-4 mr-3 text-gray-400" />
+                        Tree Benefits
+                      </Link>
+                    )}
                     {isAdmin && (
                       <Link
                         to="/planting-plan"
@@ -283,7 +285,7 @@ export const Header: React.FC = () => {
                       Bloom Calendar
                     </Link>
                   )}
-                  {isAdmin && (
+                  {user && (
                     <Link
                       to="/booklet-cover"
                       onClick={() => setMobilePlantsOpen(false)}
@@ -293,14 +295,16 @@ export const Header: React.FC = () => {
                       Booklet Cover
                     </Link>
                   )}
-                  <Link
-                    to="/tree-benefits"
-                    onClick={() => setMobilePlantsOpen(false)}
-                    className="flex items-center px-4 py-3 text-sm font-medium text-gray-700 transition-colors hover:bg-cyan-50 hover:text-cyan-700"
-                  >
-                    <TreePine className="mr-3 h-4 w-4 text-gray-400" />
-                    Tree Benefits
-                  </Link>
+                  {isAdmin && (
+                    <Link
+                      to="/tree-benefits"
+                      onClick={() => setMobilePlantsOpen(false)}
+                      className="flex items-center px-4 py-3 text-sm font-medium text-gray-700 transition-colors hover:bg-cyan-50 hover:text-cyan-700"
+                    >
+                      <TreePine className="mr-3 h-4 w-4 text-gray-400" />
+                      Tree Benefits
+                    </Link>
+                  )}
                   {isAdmin && (
                     <Link
                       to="/planting-plan"
