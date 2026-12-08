@@ -1312,7 +1312,7 @@ export const SelectionsPage: React.FC = () => {
                     Plant Selection
                   </button>
 
-                  {(() => {
+                  {isAdmin && (() => {
                     const treeCount = countTreeSelections(selections);
                     return (
                       <button
