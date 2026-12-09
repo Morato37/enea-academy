@@ -80,6 +80,7 @@ export const BloomCalendarEditorPage: React.FC = () => {
   const [importProjectId, setImportProjectId] = useState<string | null>(null);
   const [importZones, setImportZones] = useState<{ id: string; name: string }[]>([]);
   const [importZoneId, setImportZoneId] = useState<string | null>(null);
+  const [importMode, setImportMode] = useState<'replace' | 'add'>('replace');
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
 
@@ -466,22 +467,41 @@ export const BloomCalendarEditorPage: React.FC = () => {
       const { data, error } = await query;
       if (error) throw error;
       const plants = (data || []).map((r: { plant_id: number; plant: Record<string, unknown> }) => r.plant as Record<string, unknown>).filter(Boolean);
-      const newRows: CalendarRow[] = [];
-      for (const p of plants) {
-        const pid = p.id as number;
-        if (rows.some(r => r.plant_id === pid) || newRows.some(r => r.plant_id === pid)) continue;
-        newRows.push({
-          id: crypto.randomUUID(),
-          plant_id: pid,
-          position: rows.length + newRows.length,
-          custom_name: null,
-          months_override: null,
-          bloom_color: null,
-          leaf_color: null,
-          masterPlant: plantFromDb(p),
-        });
+      if (!plants.length) {
+        setImportError('No plants found in this selection.');
+        setImporting(false);
+        return;
       }
-      if (newRows.length) setRows(prev => [...prev, ...newRows]);
+      const makeRow = (p: Record<string, unknown>, position: number): CalendarRow => ({
+        id: crypto.randomUUID(),
+        plant_id: p.id as number,
+        position,
+        custom_name: null,
+        months_override: null,
+        bloom_color: null,
+        leaf_color: null,
+        masterPlant: plantFromDb(p),
+      });
+      if (importMode === 'replace') {
+        // Swap the calendar to exactly this selection. Plants that stay keep
+        // their row (and any colour/month edits made on it).
+        const next: CalendarRow[] = [];
+        for (const p of plants) {
+          const pid = p.id as number;
+          if (next.some(r => r.plant_id === pid)) continue;
+          const existing = rows.find(r => r.plant_id === pid);
+          next.push(existing ? { ...existing, position: next.length } : makeRow(p, next.length));
+        }
+        setRows(next);
+      } else {
+        const newRows: CalendarRow[] = [];
+        for (const p of plants) {
+          const pid = p.id as number;
+          if (rows.some(r => r.plant_id === pid) || newRows.some(r => r.plant_id === pid)) continue;
+          newRows.push(makeRow(p, rows.length + newRows.length));
+        }
+        if (newRows.length) setRows(prev => [...prev, ...newRows]);
+      }
       setShowImport(false);
     } catch (e) {
       setImportError('Import failed: ' + (e as Error).message);
@@ -637,6 +657,20 @@ export const BloomCalendarEditorPage: React.FC = () => {
                     <option value="">— All plants in project —</option>
                     {importZones.map(z => <option key={z.id} value={z.id}>{z.name || 'Unnamed zone'}</option>)}
                   </select>
+                </div>
+              )}
+              {rows.length > 0 && (
+                <div className="flex flex-col gap-1.5 pt-1">
+                  <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+                    <input type="radio" name="importMode" checked={importMode === 'replace'} onChange={() => setImportMode('replace')}
+                      className="text-cyan-600 focus:ring-cyan-500" />
+                    Replace current plants
+                  </label>
+                  <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+                    <input type="radio" name="importMode" checked={importMode === 'add'} onChange={() => setImportMode('add')}
+                      className="text-cyan-600 focus:ring-cyan-500" />
+                    Add to current plants
+                  </label>
                 </div>
               )}
               {importError && <p className="text-xs text-red-600">{importError}</p>}
