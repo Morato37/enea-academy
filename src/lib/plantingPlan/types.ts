@@ -1,7 +1,7 @@
-/** Planting plan: generates a perennial planting scheme (perennials, grasses, ferns) for a rectangular bed. */
+/** Planting plan: generates a planting scheme (perennials, grasses, ferns, succulents, shrubs) for a rectangular bed. */
 
 export type PlantRole = 'Structural' | 'Companion' | 'Ground Cover' | 'Free Floaters';
-export type PlantKind = 'perennial' | 'grass' | 'fern';
+export type PlantKind = 'perennial' | 'grass' | 'fern' | 'succulent' | 'shrub';
 export type PotSize = 'P0.5' | 'P1' | 'C2' | 'C3';
 
 /** One species in the plan, as edited by the user. */
@@ -20,15 +20,15 @@ export interface PlanSpecies {
   potSize: PotSize;
   /** User override of the calculated quantity. */
   quantityOverride: number | null;
-  /** Circle colour: flower colour for perennials, a shade of green for grasses and ferns. */
+  /** Circle colour: flower colour for perennials, succulents and shrubs, a shade of green for grasses and ferns. */
   color: string;
-  /** True when the plant has no flower colour in the catalog (colour is a fallback). */
+  /** True when a flowering plant has no flower colour in the catalog (colour is a fallback). */
   colorIsFallback: boolean;
   /** ISO codes of the countries where the species is listed as invasive (plants_flat.invasive_countries). */
   invasiveCountries?: string[];
 }
 
-/** A plant that was imported but is not part of a perennial planting plan. */
+/** A plant that was imported but is not part of the planting plan. */
 export interface ExcludedPlant {
   plantId: number;
   botanicalName: string;
