@@ -142,13 +142,13 @@ export const PlantingPlanPage: React.FC = () => {
         setExcluded(prev => [...prev, ...result.excluded.filter(e => !prev.some(p => p.plantId === e.plantId))]);
       }
       setHighlight(null);
-      // Take the area from the selections page when the zone has one for perennials, grasses or ferns.
+      // Take the area from the selections page when the zone has one for the plant kinds in the plan.
       const areas = zid ? loadZoneAreas()[zid] : undefined;
-      const zoneArea = areas ? (['perennial', 'grass', 'fern', 'ground_cover'] as const).reduce((sum, k) => sum + (areas[k] || 0), 0) : 0;
+      const zoneArea = areas ? (['perennial', 'grass', 'fern', 'succulent', 'shrub', 'ground_cover'] as const).reduce((sum, k) => sum + (areas[k] || 0), 0) : 0;
       if (zoneArea > 0) setAreaInput(String(zoneArea));
       setImportMessage(
         `${result.species.length} plant${result.species.length === 1 ? '' : 's'} imported` +
-        (result.excluded.length ? `, ${result.excluded.length} skipped (not perennial, grass or fern)` : '') +
+        (result.excluded.length ? `, ${result.excluded.length} skipped (not perennial, grass, fern, succulent or shrub)` : '') +
         (zoneArea > 0 ? `. Area taken from the zone: ${zoneArea} m²` : '') + '.',
       );
     } catch (e) {
@@ -266,7 +266,7 @@ export const PlantingPlanPage: React.FC = () => {
           Planting Plan
         </h1>
         <p className="mt-1 text-sm text-gray-500">
-          Generate a perennial planting scheme (perennials, grasses and ferns) for a bed.
+          Generate a planting scheme (perennials, grasses, ferns, succulents and shrubs) for a bed.
         </p>
       </div>
 
@@ -482,12 +482,12 @@ export const PlantingPlanPage: React.FC = () => {
                 {fallbackColors > 0 && (
                   <p className="flex gap-1.5">
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-500" />
-                    {fallbackColors} perennial{fallbackColors === 1 ? '' : 's'} without a flower colour in the catalog: shown in grey-lilac.
+                    {fallbackColors} plant{fallbackColors === 1 ? '' : 's'} without a flower colour in the catalog: shown in grey-lilac.
                   </p>
                 )}
                 {excluded.length > 0 && (
                   <details>
-                    <summary className="cursor-pointer">{excluded.length} plant{excluded.length === 1 ? '' : 's'} not included (not perennial, grass or fern)</summary>
+                    <summary className="cursor-pointer">{excluded.length} plant{excluded.length === 1 ? '' : 's'} not included (not perennial, grass, fern, succulent or shrub)</summary>
                     <ul className="mt-1 ml-4 list-disc text-gray-500">
                       {excluded.map(e => <li key={e.plantId} className="italic">{e.botanicalName}</li>)}
                     </ul>

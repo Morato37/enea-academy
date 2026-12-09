@@ -53,6 +53,8 @@ const DEFAULT_DENSITY: Record<PlantKind, Record<SizeClass, number>> = {
   perennial: { short: 10, medium: 7, tall: 4 },
   grass: { short: 9, medium: 5, tall: 1 },
   fern: { short: 9, medium: 5, tall: 3 },
+  succulent: { short: 9, medium: 5, tall: 3 },
+  shrub: { short: 4, medium: 2, tall: 1 },
 };
 
 export function estimateDensity(
@@ -63,14 +65,18 @@ export function estimateDensity(
 ): number {
   const size = sizeClass(perennialSize, heightMax);
   if (size) return DEFAULT_DENSITY[kind][size];
-  if (role === 'Structural') return kind === 'grass' ? 1 : 4;
+  if (role === 'Structural') return kind === 'grass' || kind === 'shrub' ? 1 : 4;
   if (role === 'Ground Cover') return 10;
   if (role === 'Free Floaters') return 9;
   return DEFAULT_DENSITY[kind].medium;
 }
 
-/** Default pot size: large grasses and structural plants in C2, small ground covers in P0.5, the rest in P1. */
+/**
+ * Default pot size: large shrubs in C3, other shrubs, large grasses and structural plants in C2,
+ * small ground covers in P0.5, the rest in P1.
+ */
 export function defaultPotSize(kind: PlantKind, role: PlantRole, density: number): PotSize {
+  if (kind === 'shrub') return density <= 1 ? 'C3' : 'C2';
   if (role === 'Structural' || (kind === 'grass' && density <= 3)) return 'C2';
   if (role === 'Ground Cover' && density >= 12) return 'P0.5';
   return 'P1';
