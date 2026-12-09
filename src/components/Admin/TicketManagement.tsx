@@ -1,14 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
-import { Loader2, MessageSquare, Send, Clock, CheckCircle, XCircle } from 'lucide-react';
+import { Loader2, MessageSquare, Send, Clock, CheckCircle, XCircle, Lightbulb } from 'lucide-react';
 
 interface Ticket {
   id: string;
   user_id: string;
   title: string;
   description: string;
-  status: 'open' | 'in_progress' | 'resolved' | 'closed';
-  priority: 'low' | 'medium' | 'high';
+  /** Feedback has no status and no priority: it is read and answered, not worked through. */
+  kind: 'ticket' | 'feedback';
+  status: 'open' | 'in_progress' | 'resolved' | 'closed' | null;
+  priority: 'low' | 'medium' | 'high' | null;
   created_at: string;
   updated_at: string;
   user_email?: string;
@@ -75,6 +77,7 @@ export const TicketManagement: React.FC = () => {
 
       const formattedTickets = ticketsData?.map(ticket => ({
         ...ticket,
+        kind: ticket.kind ?? 'ticket',
         user_email: profileMap[ticket.user_id] || 'Unknown',
       })) || [];
 
@@ -178,9 +181,31 @@ export const TicketManagement: React.FC = () => {
     }
   };
 
+  // 'all' | 'feedback' | a ticket status
   const filteredTickets = filterStatus === 'all'
     ? tickets
-    : tickets.filter(t => t.status === filterStatus);
+    : filterStatus === 'feedback'
+      ? tickets.filter(t => t.kind === 'feedback')
+      : tickets.filter(t => t.kind === 'ticket' && t.status === filterStatus);
+  const feedbackCount = tickets.filter(t => t.kind === 'feedback').length;
+
+  const badgeFor = (ticket: Ticket) => {
+    if (ticket.kind === 'feedback' || !ticket.status) {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded whitespace-nowrap bg-purple-100 text-purple-800">
+          <Lightbulb className="w-3 h-3" />
+          Feedback
+        </span>
+      );
+    }
+    const StatusIcon = STATUS_CONFIG[ticket.status].icon;
+    return (
+      <span className={`inline-flex items-center gap-1 px-2 py-1 text-xs rounded whitespace-nowrap ${STATUS_CONFIG[ticket.status].color}`}>
+        <StatusIcon className="w-3 h-3" />
+        {STATUS_CONFIG[ticket.status].label}
+      </span>
+    );
+  };
 
   if (loading) {
     return (
@@ -193,9 +218,9 @@ export const TicketManagement: React.FC = () => {
   return (
     <div>
       <div className="mb-6">
-        <h2 className="text-2xl font-bold text-gray-900 mb-4">Ticket Management</h2>
+        <h2 className="text-2xl font-bold text-gray-900 mb-4">Tickets &amp; Feedback</h2>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             onClick={() => setFilterStatus('all')}
             className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
@@ -207,7 +232,7 @@ export const TicketManagement: React.FC = () => {
             All ({tickets.length})
           </button>
           {Object.entries(STATUS_CONFIG).map(([status, config]) => {
-            const count = tickets.filter(t => t.status === status).length;
+            const count = tickets.filter(t => t.kind === 'ticket' && t.status === status).length;
             return (
               <button
                 key={status}
@@ -222,6 +247,17 @@ export const TicketManagement: React.FC = () => {
               </button>
             );
           })}
+          <button
+            onClick={() => setFilterStatus('feedback')}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+              filterStatus === 'feedback'
+                ? 'bg-purple-600 text-white'
+                : 'bg-purple-50 text-purple-700 hover:bg-purple-100'
+            }`}
+          >
+            <Lightbulb className="w-4 h-4" />
+            Feedback ({feedbackCount})
+          </button>
         </div>
       </div>
 
@@ -233,7 +269,6 @@ export const TicketManagement: React.FC = () => {
             </div>
           ) : (
             filteredTickets.map((ticket) => {
-              const StatusIcon = STATUS_CONFIG[ticket.status].icon;
               return (
                 <div
                   key={ticket.id}
@@ -247,16 +282,15 @@ export const TicketManagement: React.FC = () => {
                       <h3 className="font-semibold text-gray-900">{ticket.title}</h3>
                       <p className="text-xs text-gray-500 mt-1">From: {ticket.user_email}</p>
                     </div>
-                    <span className={`inline-flex items-center gap-1 px-2 py-1 text-xs rounded whitespace-nowrap ${STATUS_CONFIG[ticket.status].color}`}>
-                      <StatusIcon className="w-3 h-3" />
-                      {STATUS_CONFIG[ticket.status].label}
-                    </span>
+                    {badgeFor(ticket)}
                   </div>
                   <p className="text-sm text-gray-600 line-clamp-2 mb-2">{ticket.description}</p>
                   <div className="flex items-center justify-between text-xs text-gray-500">
-                    <span className={PRIORITY_CONFIG[ticket.priority].color}>
-                      Priority: {PRIORITY_CONFIG[ticket.priority].label}
-                    </span>
+                    {ticket.priority ? (
+                      <span className={PRIORITY_CONFIG[ticket.priority].color}>
+                        Priority: {PRIORITY_CONFIG[ticket.priority].label}
+                      </span>
+                    ) : <span />}
                     <span>{new Date(ticket.created_at).toLocaleDateString()}</span>
                   </div>
                 </div>
@@ -274,25 +308,30 @@ export const TicketManagement: React.FC = () => {
                     <h2 className="text-xl font-bold text-gray-900">{selectedTicket.title}</h2>
                     <p className="text-sm text-gray-500 mt-1">From: {selectedTicket.user_email}</p>
                   </div>
+                  {selectedTicket.kind === 'feedback' && badgeFor(selectedTicket)}
                 </div>
 
-                <div className="mb-4">
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Status</label>
-                  <select
-                    value={selectedTicket.status}
-                    onChange={(e) => handleStatusChange(selectedTicket.id, e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-cyan-500"
-                  >
-                    <option value="open">Open</option>
-                    <option value="in_progress">In Progress</option>
-                    <option value="resolved">Resolved</option>
-                    <option value="closed">Closed</option>
-                  </select>
-                </div>
+                {selectedTicket.kind === 'ticket' && selectedTicket.status && (
+                  <div className="mb-4">
+                    <label className="block text-sm font-medium text-gray-700 mb-2">Status</label>
+                    <select
+                      value={selectedTicket.status}
+                      onChange={(e) => handleStatusChange(selectedTicket.id, e.target.value)}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-cyan-500"
+                    >
+                      <option value="open">Open</option>
+                      <option value="in_progress">In Progress</option>
+                      <option value="resolved">Resolved</option>
+                      <option value="closed">Closed</option>
+                    </select>
+                  </div>
+                )}
 
                 <p className="text-gray-700 mb-4">{selectedTicket.description}</p>
                 <div className="flex items-center gap-4 text-sm text-gray-500">
-                  <span>Priority: <span className={PRIORITY_CONFIG[selectedTicket.priority].color}>{PRIORITY_CONFIG[selectedTicket.priority].label}</span></span>
+                  {selectedTicket.priority && (
+                    <span>Priority: <span className={PRIORITY_CONFIG[selectedTicket.priority].color}>{PRIORITY_CONFIG[selectedTicket.priority].label}</span></span>
+                  )}
                   <span>Created: {new Date(selectedTicket.created_at).toLocaleDateString()}</span>
                 </div>
               </div>
