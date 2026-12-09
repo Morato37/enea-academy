@@ -1,5 +1,5 @@
 import React, { useState, useRef, useMemo, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useSelections } from '../contexts/SelectionsContext';
 import {
   Trash2, Download, Loader2, Plus, Minus, Save,
@@ -719,7 +719,7 @@ export const SelectionsPage: React.FC = () => {
     currentProjectPermission, loading,
     removeSelection, removeCombination, updateSelectionQuantity, updateShrubSalesDetails, updateTreeSalesDetails, updatePruningForm, clearAllSelections,
     createProject, updateProject, deleteProject, setCurrentProject, reorderZones,
-    saveCurrentSelectionsToProject, loadProjectSelections, refreshSelections,
+    saveCurrentSelectionsToProject, loadProjectSelections, refreshSelections, refreshProjects,
     createZone, updateZone, deleteZone, moveSelectionToZone, duplicateSelectionToZone,
     siteLocation, setSiteLocation,
   } = useSelections();
@@ -940,6 +940,30 @@ export const SelectionsPage: React.FC = () => {
   const handleLoadProject = async (projectId: string) => {
     await loadProjectSelections(projectId);
   };
+
+  // Opened from a notification (/selections?project=<id>): open that project. A share that has just
+  // arrived may not be loaded yet, so reload the projects once before giving up on the link.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const linkedProjectId = searchParams.get('project');
+  const linkReloaded = useRef<string | null>(null);
+  const [linkReloadDone, setLinkReloadDone] = useState(false);
+  useEffect(() => {
+    if (!linkedProjectId) return;
+    const known = projects.some(p => p.id === linkedProjectId)
+      || sharedProjects.some(e => e.project.id === linkedProjectId);
+    if (known) {
+      loadProjectSelections(linkedProjectId);
+    } else if (linkReloaded.current !== linkedProjectId) {
+      linkReloaded.current = linkedProjectId;
+      setLinkReloadDone(false);
+      refreshProjects().finally(() => setLinkReloadDone(true));
+      return;
+    } else if (!linkReloadDone) {
+      return;
+    }
+    // Opened, or no longer available (deleted or unshared): drop the parameter either way.
+    setSearchParams(prev => { const next = new URLSearchParams(prev); next.delete('project'); return next; }, { replace: true });
+  }, [linkedProjectId, projects, sharedProjects, linkReloadDone]);
 
   // ── Zone handlers ────────────────────────────────────────────────────────
   const handleCreateZone = async () => {
