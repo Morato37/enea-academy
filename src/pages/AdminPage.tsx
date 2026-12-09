@@ -3,7 +3,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import {
   Leaf, Mountain, MapPin, Users, Upload, FileText, Ticket, Ruler, Library,
-  Search, ArrowLeft,
+  Search, ArrowLeft, Megaphone,
 } from 'lucide-react';
 import { PlantList } from '../components/Admin/PlantList';
 import { StoneList } from '../components/Admin/StoneList';
@@ -15,11 +15,12 @@ import { TicketManagement } from '../components/Admin/TicketManagement';
 import { TreeSizeClassesEditor } from '../components/Admin/TreeSizeClassesEditor';
 import { LibraryManagement } from '../components/Admin/LibraryManagement';
 import { ImageDiagnostics } from '../components/Admin/ImageDiagnostics';
+import { AnnouncementManager } from '../components/Admin/AnnouncementManager';
 import { supabase } from '../lib/supabase';
 
 type AdminTool =
   | 'plants' | 'stones' | 'zones' | 'users'
-  | 'bulk-upload' | 'image-diagnostics' | 'pdfs' | 'tickets' | 'tree-sizes' | 'library';
+  | 'bulk-upload' | 'image-diagnostics' | 'pdfs' | 'tickets' | 'tree-sizes' | 'library' | 'news';
 
 interface ToolTile {
   key: AdminTool;
@@ -133,6 +134,16 @@ const TOOLS: ToolTile[] = [
     hoverBg: 'hover:bg-amber-100',
     ring: 'hover:ring-amber-300',
   },
+  {
+    key: 'news',
+    label: 'News',
+    description: 'Send announcements to the inbox of all users',
+    icon: Megaphone,
+    color: 'text-orange-600',
+    bgColor: 'bg-orange-50',
+    hoverBg: 'hover:bg-orange-100',
+    ring: 'hover:ring-orange-300',
+  },
 ];
 
 export const AdminPage: React.FC = () => {
@@ -227,6 +238,8 @@ export const AdminPage: React.FC = () => {
             <TreeSizeClassesEditor />
           ) : activeTab === 'library' ? (
             <LibraryManagement />
+          ) : activeTab === 'news' ? (
+            <AnnouncementManager />
           ) : (
             <TicketManagement />
           )}

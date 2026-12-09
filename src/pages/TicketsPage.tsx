@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
+import { useSearchParams } from 'react-router-dom';
 import { Loader2, Plus, MessageSquare, Clock, CheckCircle, XCircle, ThumbsUp } from 'lucide-react';
 
 interface Ticket {
@@ -47,12 +48,25 @@ export const TicketsPage: React.FC = () => {
   const [selectedTicket, setSelectedTicket] = useState<Ticket | null>(null);
   const [comments, setComments] = useState<TicketComment[]>([]);
   const [loadingComments, setLoadingComments] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const linkedTicketId = searchParams.get('ticket');
 
   useEffect(() => {
     if (user) {
       fetchTickets();
     }
   }, [user, isAdmin]);
+
+  // Opened from a notification (/tickets?ticket=<id>): select that ticket, with fresh comments.
+  useEffect(() => {
+    if (!linkedTicketId || loading) return;
+    const ticket = tickets.find(t => t.id === linkedTicketId);
+    if (ticket) {
+      setSelectedTicket(ticket);
+      fetchComments(ticket.id);
+    }
+    setSearchParams({}, { replace: true });
+  }, [linkedTicketId, loading, tickets]);
 
   const fetchTickets = async () => {
     if (!user) return;
