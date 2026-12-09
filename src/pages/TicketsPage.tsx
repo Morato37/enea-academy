@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import { useSearchParams } from 'react-router-dom';
@@ -58,12 +58,18 @@ export const TicketsPage: React.FC = () => {
   }, [user, isAdmin]);
 
   // Opened from a notification (/tickets?ticket=<id>): select that ticket, with fresh comments.
+  // A ticket created after this page loaded is not in the list yet: reload the list once first.
+  const linkReloaded = useRef<string | null>(null);
   useEffect(() => {
     if (!linkedTicketId || loading) return;
     const ticket = tickets.find(t => t.id === linkedTicketId);
     if (ticket) {
       setSelectedTicket(ticket);
       fetchComments(ticket.id);
+    } else if (linkReloaded.current !== linkedTicketId) {
+      linkReloaded.current = linkedTicketId;
+      fetchTickets();
+      return;
     }
     setSearchParams({}, { replace: true });
   }, [linkedTicketId, loading, tickets]);
