@@ -3,6 +3,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-d
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { SelectionsProvider } from './contexts/SelectionsContext';
 import { ViewStateProvider } from './contexts/ViewStateProvider';
+import { NotificationsProvider } from './contexts/NotificationsContext';
 import { LoginForm } from './components/Auth/LoginForm';
 import { AdminLoginForm } from './components/Auth/AdminLoginForm';
 import { Header } from './components/Layout/Header';
@@ -26,6 +27,7 @@ import { BookletCoverListPage } from './pages/BookletCoverListPage';
 import { BookletCoverEditorPage } from './pages/BookletCoverEditorPage';
 import { LibraryPage } from './pages/LibraryPage';
 import { PlantingPlanPage } from './pages/PlantingPlanPage';
+import { InboxPage } from './pages/InboxPage';
 
 const AppContent: React.FC = () => {
   const { user, loading } = useAuth();
@@ -108,6 +110,14 @@ const AppContent: React.FC = () => {
                 element={
                   <ProtectedRoute>
                     <SelectionsPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/inbox"
+                element={
+                  <ProtectedRoute>
+                    <InboxPage />
                   </ProtectedRoute>
                 }
               />
@@ -215,9 +225,11 @@ function App() {
     <Router>
       <AuthProvider>
         <SelectionsProvider>
-          <ViewStateProvider>
-            <AppContent />
-          </ViewStateProvider>
+          <NotificationsProvider>
+            <ViewStateProvider>
+              <AppContent />
+            </ViewStateProvider>
+          </NotificationsProvider>
         </SelectionsProvider>
       </AuthProvider>
     </Router>

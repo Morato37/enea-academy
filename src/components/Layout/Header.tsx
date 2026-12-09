@@ -1,14 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ShoppingCart, LogOut, Settings, Map, Info, Ticket, TreePine, Flower, Library, ChevronDown, Leaf, X, Grid3x3, Share2, BookOpen } from 'lucide-react';
+import { ShoppingCart, LogOut, Settings, Map, Info, Ticket, TreePine, Flower, Library, ChevronDown, Leaf, Grid3x3, BookOpen } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useSelections } from '../../contexts/SelectionsContext';
-import { useAdminTicketAlerts } from '../../hooks/useAdminTicketAlerts';
-import { useProjectShareAlerts } from '../../hooks/useProjectShareAlerts';
+import { useOpenTicketCount } from '../../hooks/useOpenTicketCount';
+import { NotificationBell } from '../Notifications/NotificationBell';
 
 export const Header: React.FC = () => {
   const { user, isAdmin, signOut } = useAuth();
-  const { selections, refreshProjects } = useSelections();
+  const { selections } = useSelections();
   const location = useLocation();
   const [plantsMenuOpen, setPlantsMenuOpen] = useState(false);
   const [mobilePlantsOpen, setMobilePlantsOpen] = useState(false);
@@ -16,23 +16,7 @@ export const Header: React.FC = () => {
   const mobilePlantsMenuRef = useRef<HTMLDivElement>(null);
 
   const selectionCount = selections.length;
-  const { openCount, newTickets, dismiss } = useAdminTicketAlerts(user?.id, isAdmin);
-
-  // Opening the support page counts as "seen": close the new-ticket alerts.
-  useEffect(() => {
-    if (location.pathname === '/tickets') dismiss();
-  }, [location.pathname, dismiss]);
-
-  const { unseen: unseenShares, newShares, markSeen: markSharesSeen, dismiss: dismissShares } =
-    useProjectShareAlerts(user?.id, refreshProjects);
-
-  // Opening the Selections page counts as "seen": clear the badge and close the share alerts.
-  useEffect(() => {
-    if (location.pathname === '/selections') dismissShares();
-  }, [location.pathname, dismissShares]);
-  useEffect(() => {
-    if (location.pathname === '/selections' && unseenShares.length > 0) markSharesSeen();
-  }, [location.pathname, unseenShares.length, markSharesSeen]);
+  const openCount = useOpenTicketCount(isAdmin);
 
   const openBadge = isAdmin && openCount > 0 ? (
     <span
@@ -212,26 +196,20 @@ export const Header: React.FC = () => {
             )}
           </nav>
 
-          <div className="flex items-center space-x-4">
+          <div className="flex items-center space-x-5">
             <Link
               to="/selections"
               className="relative flex items-center text-gray-600 hover:text-orange-500 transition-colors"
             >
               <ShoppingCart className="w-6 h-6" />
               {selectionCount > 0 && (
-                <span className="absolute -top-2 -right-2 bg-orange-500 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">
+                <span className="absolute -top-1.5 -right-2 flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-orange-500 px-1 text-[11px] font-bold leading-none text-white ring-2 ring-white">
                   {selectionCount}
                 </span>
               )}
-              {unseenShares.length > 0 && (
-                <span
-                  className="absolute -top-2 -left-2 bg-cyan-600 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center"
-                  title={`${unseenShares.length} new shared project${unseenShares.length === 1 ? '' : 's'}`}
-                >
-                  {unseenShares.length}
-                </span>
-              )}
             </Link>
+
+            {user && <NotificationBell />}
 
             {user && (
               <button
@@ -358,58 +336,6 @@ export const Header: React.FC = () => {
         </nav>
       </div>
 
-      {newShares.length > 0 && (
-        <div
-          className={`fixed right-4 z-[1300] w-80 rounded-xl border border-gray-200 bg-white p-4 shadow-xl ${newTickets.length > 0 ? 'bottom-48' : 'bottom-4'}`}
-          role="status"
-        >
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2 text-sm font-semibold text-gray-900">
-              <Share2 className="h-4 w-4 text-cyan-600" />
-              {newShares.length === 1 ? 'Project shared with you' : `${newShares.length} projects shared with you`}
-            </div>
-            <button type="button" onClick={() => dismissShares()} className="text-gray-400 hover:text-gray-600" aria-label="Close">
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-          <ul className="mt-2 space-y-1 text-sm text-gray-700">
-            {newShares.slice(0, 3).map(share => (
-              <li key={share.id}>
-                <span className="font-medium">{share.owner_name}</span> shared{' '}
-                <span className="font-medium">'{share.project_name}'</span> with you
-                {share.permission === 'edit' ? ' (can edit)' : ' (view only)'}
-              </li>
-            ))}
-            {newShares.length > 3 && <li className="text-gray-400">… and {newShares.length - 3} more</li>}
-          </ul>
-          <Link to="/selections" className="mt-3 inline-block text-sm font-semibold text-emerald-700 hover:text-emerald-900">
-            Open Selections →
-          </Link>
-        </div>
-      )}
-
-      {newTickets.length > 0 && (
-        <div className="fixed bottom-4 right-4 z-[1300] w-80 rounded-xl border border-gray-200 bg-white p-4 shadow-xl" role="status">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2 text-sm font-semibold text-gray-900">
-              <Ticket className="h-4 w-4 text-red-500" />
-              {newTickets.length === 1 ? 'Neues Support-Ticket' : `${newTickets.length} neue Support-Tickets`}
-            </div>
-            <button type="button" onClick={() => dismiss()} className="text-gray-400 hover:text-gray-600" aria-label="Schliessen">
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-          <ul className="mt-2 space-y-1 text-sm text-gray-700">
-            {newTickets.slice(0, 3).map(ticket => (
-              <li key={ticket.id} className="truncate">{ticket.title}</li>
-            ))}
-            {newTickets.length > 3 && <li className="text-gray-400">… und {newTickets.length - 3} weitere</li>}
-          </ul>
-          <Link to="/tickets" className="mt-3 inline-block text-sm font-semibold text-emerald-700 hover:text-emerald-900">
-            Tickets ansehen →
-          </Link>
-        </div>
-      )}
     </header>
   );
 };
