@@ -192,11 +192,11 @@ const GROUPS: { key: string; de: string; en: string; test: (p: NonNullable<UserS
   { key: 'grass', de: 'Gräser', en: 'Grasses', test: p => !!p.category_grass },
   { key: 'fern', de: 'Farne', en: 'Ferns', test: p => !!p.category_fern },
   { key: 'bulb', de: 'Zwiebelpflanzen', en: 'Bulbs', test: p => !!p.category_bulb },
-  { key: 'groundcover', de: 'Bodendecker', en: 'Ground cover', test: p => !!(p.category_ground_cover || p.usage_ground_cover) },
+  // No separate ground cover group: like the bloom calendar, ground covers are listed as perennials.
   { key: 'perennial', de: 'Stauden', en: 'Perennials', test: () => true },
 ];
 
-const CLASSIFY_ORDER = ['tree', 'palm', 'climbing', 'shrub', 'grass', 'fern', 'bulb', 'groundcover', 'perennial'];
+const CLASSIFY_ORDER = ['tree', 'palm', 'climbing', 'shrub', 'grass', 'fern', 'bulb', 'perennial'];
 
 const groupOf = (plant: NonNullable<UserSelection['plant']>) => {
   const key = CLASSIFY_ORDER.find(k => GROUPS.find(g => g.key === k)!.test(plant))!;
