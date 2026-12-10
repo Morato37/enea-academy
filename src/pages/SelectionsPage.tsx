@@ -209,8 +209,8 @@ const SelectionCard: React.FC<SelectionCardProps> = ({
               )}
             </div>
 
-            {/* Quantity — hidden for perennials, shown for stones and other plant types */}
-            {!selection.is_tile_combination && !(selection.plant_id && selection.plant?.category_perennial) && (
+            {/* Quantity — shown for all plant types and stones (not for tile combinations) */}
+            {!selection.is_tile_combination && (
               <div className="flex items-center gap-1">
                 <button
                   onClick={() => onQuantityChange(-1)}
@@ -369,7 +369,7 @@ const SelectionCard: React.FC<SelectionCardProps> = ({
           )}
         </div>
 
-        {readOnly && !selection.is_tile_combination && !(selection.plant_id && selection.plant?.category_perennial) && (
+        {readOnly && !selection.is_tile_combination && (
           <span className="text-xs text-gray-400 shrink-0">×{selection.quantity}</span>
         )}
       </div>

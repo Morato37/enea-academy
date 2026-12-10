@@ -284,10 +284,8 @@ export const generateCalculationPDF = async (
           doc.text(doc.splitTextToSize(plant.detailLabel, colSketch - colBotanical - 3)[0], colBotanical, y + 3.2);
           doc.setFontSize(8);
         }
-        if (group.categoryKey !== 'perennial') {
-          doc.setTextColor(60, 60, 60);
-          doc.text(String(plant.quantity), colQty, y, { align: 'right' });
-        }
+        doc.setTextColor(60, 60, 60);
+        doc.text(String(plant.quantity), colQty, y, { align: 'right' });
         y += rowH;
       }
 
